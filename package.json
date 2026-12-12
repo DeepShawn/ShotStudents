@@ -1,0 +1,30 @@
+{
+  "name": "astro-shooter-3d",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite web --host 0.0.0.0 --port 3000",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "build": "npm run typecheck && vite build web",
+    "preview": "vite preview web --host 0.0.0.0 --port 3000",
+    "android": "npm run build && bash scripts/android.sh",
+    "test:browser": "node tests/browser.mjs",
+    "pages": "npm run android && node scripts/pages.mjs",
+    "format": "prettier --write web/src web/vite.config.ts tests scripts/pages.mjs",
+    "test:offline": "node tests/offline.mjs"
+  },
+  "dependencies": {
+    "@fontsource/orbitron": "^5.3.1",
+    "@fontsource/rajdhani": "^5.3.1",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.180.0",
+    "playwright": "^1.66.0",
+    "prettier": "^3.10.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2"
+  }
+}

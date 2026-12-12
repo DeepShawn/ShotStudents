@@ -1,0 +1,9 @@
+node_modules/
+dist/
+build/
+*.keystore
+*.jks
+*.apk
+*.idsig
+.env*
+!3d/astro.apk

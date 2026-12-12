@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#081325">
+  <meta name="description" content="星际射手 · 在星环上的前哨站迎战机械军团。支持触屏和键鼠的 3D 第一人称街机射击游戏。">
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="preload" as="image" href="./pilot.webp">
+  <title>星际射手 · ASTRO SHOOTER 3D</title>
+  <script type="module" crossorigin src="./assets/index-CSiaeZa7.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/three-core-BpIqqSTY.js">
+  <link rel="modulepreload" crossorigin href="./assets/webgl-BrWuPlVU.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-DI3_OJMq.css">
+<meta name="apk" content="./astro.apk">
+</head>
+<body>
+  <main id="arena" hidden>
+    <canvas id="world"></canvas>
+    <canvas id="overlay"></canvas>
+    <div id="controls"></div>
+  </main>
+  <main id="lobby">
+    <div class="poster"></div>
+    <div id="embers" aria-hidden="true"></div>
+    <header>
+      <button id="pilot" data-go="records" aria-label="飞行员档案"></button>
+      <div class="tools">
+        <button class="credit" data-go="store" aria-label="星币和补给站"></button>
+        <i class="divider"></i>
+        <button data-go="sound" title="声音" aria-label="声音"></button>
+        <button data-go="fullscreen" title="全屏" aria-label="全屏"></button>
+        <button data-go="settings" title="设置" aria-label="设置"></button>
+      </div>
+    </header>
+    <section class="command">
+      <h1><img src="./title.svg" alt="星际射手"><span><i></i>ASTRO SHOOTER<i></i></span></h1>
+      <div class="actions">
+        <button id="mission" data-go="mission" aria-label="选择模式、战场和难度"></button>
+        <button id="start" class="primary" data-go="start">开始战斗<svg viewBox="0 0 36 34" aria-hidden="true"><path d="M0 0h9l11 17L9 34H0l11-17zM16 0h9l11 17-11 17h-9l11-17z"/></svg></button>
+      </div>
+    </section>
+    <footer>
+      <nav id="dock"></nav>
+      <div id="release"></div>
+    </footer>
+  </main>
+  <div id="shade" hidden>
+    <section id="panel" role="dialog" aria-modal="true" aria-labelledby="heading"></section>
+  </div>
+  <div id="toast" role="status" hidden></div>
+  <noscript>请启用 JavaScript 后启动星际射手。</noscript>
+</body>
+</html>

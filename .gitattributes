@@ -1,0 +1,8 @@
+3d/** linguist-generated=true
+index.html linguist-generated=true
+*.apk binary
+*.webp binary
+classic/index.html -text
+# Bundled JavaScript includes vendor shaders. Review web/src instead.
+3d/assets/** -diff
+**/THIRD_PARTY_NOTICES.txt whitespace=-blank-at-eof
