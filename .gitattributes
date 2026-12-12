@@ -5,4 +5,3 @@ index.html linguist-generated=true
 classic/index.html -text
 # Bundled JavaScript includes vendor shaders. Review web/src instead.
 3d/assets/** -diff
-**/THIRD_PARTY_NOTICES.txt whitespace=-blank-at-eof

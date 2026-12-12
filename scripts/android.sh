@@ -17,6 +17,8 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$out" "$tmp/classes" "$tmp/assets/game"
 cp -R dist/. "$tmp/assets/game/"
 rm -f "$tmp/assets/game/astro.apk"
+# A previous run may already have enabled the website's download link.
+sed -i '/^<meta name="apk" /d' "$tmp/assets/game/index.html"
 "$tools/aapt2" compile --dir android/res -o "$tmp/res.zip"
 "$tools/aapt2" link -I "$platform" --manifest android/AndroidManifest.xml -A "$tmp/assets" \
   -o "$tmp/raw.apk" "$tmp/res.zip"
