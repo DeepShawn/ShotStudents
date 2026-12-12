@@ -11,6 +11,7 @@ const tones: Record<string, [number, number, number, OscillatorType?, number?]> 
   kill: [83, 32, 0.25, 'sawtooth', 0.07],
   orb: [310, 75, 0.26, 'sine', 0.035],
   charge: [225, 650, 0.64, 'sine', 0.048],
+  launch: [135, 1280, 0.45, 'triangle', 0.13],
   dash: [490, 48, 0.22],
   clock: [960, 190, 0.63],
   shield: [285, 1030, 0.37],

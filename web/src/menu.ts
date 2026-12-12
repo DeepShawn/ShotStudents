@@ -6,6 +6,7 @@ import {
   maps,
   medals,
   modes,
+  patrolMode,
   perks,
   purchase,
   rank,
@@ -16,6 +17,7 @@ import {
   type Stats
 } from './data.ts'
 import { icon } from './icons.ts'
+import { deckSize } from './space.ts'
 export const el = (id: string) => document.getElementById(id)!
 const names: Record<string, string> = {
   mission: '战斗配置',
@@ -25,6 +27,7 @@ const names: Record<string, string> = {
   help: '操作指南',
   settings: '系统设置',
   pause: '已暂停',
+  tactical: '战术地图',
   error: '无法启动战斗'
 }
 const dock = [
@@ -61,7 +64,7 @@ export class Menu {
       (native || !document.querySelector('meta[name=apk]')
         ? ''
         : `<a href="./astro.apk" download="AstroShooter.apk">${icon('android')}安卓下载</a>`) +
-      '<b>V1.0.0</b>'
+      '<b>V1.1.0</b>'
     el('embers').innerHTML = Array.from(
       { length: 34 },
       () =>
@@ -114,10 +117,10 @@ export class Menu {
   }
   private mission() {
     const p = this.p
-    return `<h3>对战模式</h3><div class="grid two">${modes.map((m, i) => select('mode', i, p.mode === i, icon(m.icon) + `<span>${m.name}<small>${m.text}</small></span>`)).join('')}</div>
-      <h3>战场</h3><div class="grid three maps">${maps.map((m, i) => select('map', i, p.map === i, `<span style="color:${m.color}">${m.code}</span> ${m.name}`)).join('')}</div>
+    return `<div class="mission-options"><section><h3>对战模式</h3><div class="grid two">${modes.map((m, i) => select('mode', i, p.mode === i, icon(m.icon) + `<span>${m.name}<small>${m.text}</small></span>`)).join('')}</div>
+      </section><section><h3>战场<small>${deckSize} × ${deckSize} m　·　5 个区域</small></h3><div class="grid three maps">${maps.map((m, i) => select('map', i, p.map === i, `<img src="./card-${i}.webp" alt=""><span style="color:${m.color}">${m.code}</span><b>${m.name}</b>`)).join('')}</div>
       <h3>难度</h3><div class="grid three">${difficulties.map((d, i) => select('difficulty', i, p.difficulty === i, `${d.name} <em>×${d.reward.toFixed(1)}</em>`)).join('')}</div>
-      <div class="bottom"><small>难度倍率影响得分与奖励</small>${button('back', '确认配置', true)}</div>`
+      <div class="bottom"><small>难度倍率影响得分与奖励</small>${button('back', '确认配置', true)}</div></section></div>`
   }
   private gear() {
     const p = this.p
@@ -166,7 +169,7 @@ export class Menu {
   }
   private settings() {
     const p = this.p
-    return `<div class="row">画面质量<div class="quality">${['流畅', '均衡', '精细'].map((m, i) => select('quality', i, p.quality === i, m)).join('')}</div></div>
+    return `<div class="row">画面质量<div class="quality">${['流畅', '均衡 · 自动', '精细'].map((m, i) => select('quality', i, p.quality === i, m)).join('')}</div></div>
     <label class="row">视角灵敏度<input id="sensitivity" type="range" min="30" max="200" value="${p.sensitivity}"><em id="sval">${p.sensitivity}%</em></label>
     ${(
       [
@@ -185,15 +188,18 @@ export class Menu {
   }
   private help() {
     return `<h3>任务简报</h3><p>${modes[this.p.mode].text} 雷达红点代表敌机，躲开敌方光弹，靠近绿色十字恢复装甲，金色能量可短时强化火力。连续击破提升分数。</p>
+    <h3>战场导航</h3><p>${mobile ? '点击左上角雷达' : '按 M'}暂停并打开全图。普通模式可以标记目的地，据点巡防会自动指引下一处据点。踏上青色双箭头弹射台，空中移动控制落点。普通跳跃也能登上低矮货箱。东西两侧修复装甲，南北两侧强化火力，拾取后 30 秒补充。</p>
     <h3>${mobile ? '触屏操作' : '键鼠操作'}</h3>
     <div class="grid two">${(mobile
       ? [
-          ['移动', '拖动左侧摇杆'],
+          ['移动 / 跳跃', '左侧摇杆 / 上箭头'],
           ['瞄准', '滑动右侧空白区'],
           ['开火', '按住准星键并滑动'],
           ['切换装备', '点击装备名称'],
           ['技能', '点击冲刺、护盾或时缓'],
-          ['暂停', '右上角暂停键']
+          ['暂停', '右上角暂停键'],
+          ['战术地图', '点击雷达'],
+          ['充能', '右侧环形箭头']
         ]
       : [
           ['移动 / 跳跃', 'W A S D  /  空格'],
@@ -203,6 +209,7 @@ export class Menu {
           ['充能 / 冲刺', 'R  /  Shift'],
           ['护盾 / 时缓', 'Q  /  E'],
           ['暂停 / 继续', 'Esc  /  P'],
+          ['战术地图', 'M'],
           ['无鼠标锁定时', '拖动瞄准  /  F 开火']
         ]
     )
@@ -217,7 +224,7 @@ export class Menu {
       <div class="stats">${[
         ['击破', s.kills],
         ['最高连击', s.bestCombo],
-        ['波次', s.wave],
+        this.p.mode === patrolMode ? ['据点', s.captured + ' / 4'] : ['波次', s.wave],
         ['用时', Math.floor(s.time) + 's']
       ]
         .map(([k, v]) => `<span>${k}<b>${v}</b></span>`)
@@ -249,24 +256,26 @@ export class Menu {
               : '任务失败'
         : names[page]
     const content =
-      page === 'mission'
-        ? this.mission()
-        : page === 'store'
-          ? this.store()
-          : page === 'gear'
-            ? this.gear()
-            : page === 'records'
-              ? this.records()
-              : page === 'help'
-                ? this.help()
-                : page === 'settings'
-                  ? this.settings()
-                  : page === 'result'
-                    ? this.result()
-                    : page === 'pause'
-                      ? `<p>${maps[this.p.map].name}　/　${modes[this.p.mode].name}　/　${difficulties[this.p.difficulty].name}</p>
+      page === 'tactical'
+        ? '<div id="tactical-map"></div>'
+        : page === 'mission'
+          ? this.mission()
+          : page === 'store'
+            ? this.store()
+            : page === 'gear'
+              ? this.gear()
+              : page === 'records'
+                ? this.records()
+                : page === 'help'
+                  ? this.help()
+                  : page === 'settings'
+                    ? this.settings()
+                    : page === 'result'
+                      ? this.result()
+                      : page === 'pause'
+                        ? `<p>${maps[this.p.map].name}　/　${modes[this.p.mode].name}　/　${difficulties[this.p.difficulty].name}</p>
         <div class="stack">${button('resume', '继续战斗', true)}${button('settings', '系统设置')}${button('help', '操作指南')}${button('quit', '退出到大厅')}</div>`
-                      : '<p>需要支持 WebGL 2 的浏览器。请开启硬件加速或更新 Android 系统 WebView 后重试。</p>'
+                        : '<p>需要支持 WebGL 2 的浏览器。请开启硬件加速或更新 Android 系统 WebView 后重试。</p>'
     panel.className = page
     panel.innerHTML = `<div class="panel-head"><h2 id="heading">${title}</h2>
       ${['store', 'gear'].includes(page) ? '<span class="funds">' + currency(this.p.coins) + '</span>' : ''}
@@ -285,7 +294,7 @@ export class Menu {
       if (this.playing) this.action('pause')
       return
     }
-    if (this.page === 'pause') this.action('resume')
+    if (this.page === 'pause' || this.page === 'tactical') this.action('resume')
     else if (this.page === 'result') this.action('quit')
     else this.show(this.playing ? 'pause' : '')
   }

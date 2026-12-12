@@ -3,6 +3,11 @@ import { type Match, neutral } from './match.ts'
 import { el, mobile } from './menu.ts'
 import { icon } from './icons.ts'
 
+interface Actions {
+  pause: () => void
+  back: () => void
+  toggleMap: () => void
+}
 export class Controls {
   private canvas = el('world')
   private game?: Match
@@ -14,12 +19,13 @@ export class Controls {
   private justShot = false
   private lockTime = 0
   private wasLocked = false
-  private callbacks: { pause: () => void; back: () => void }
-  constructor(callbacks: { pause: () => void; back: () => void }) {
+  private callbacks: Actions
+  constructor(callbacks: Actions) {
     this.callbacks = callbacks
     const controls = el('controls')
     controls.className = mobile ? 'touch' : 'desktop'
-    controls.innerHTML = `<button id="pause" aria-label="暂停">${icon('pause')}</button>
+    controls.innerHTML = `<button id="radar" aria-label="战术地图" title="战术地图 (M)"></button>
+      <button id="pause" aria-label="暂停">${icon('pause')}</button>
       <div id="skills">${abilities.map((a, i) => `<button data-skill="${i}" aria-label="${a.name}">${icon(a.icon)}<span></span><small>${mobile ? a.name : a.key}</small></button>`).join('')}</div>
       ${
         mobile
@@ -31,6 +37,7 @@ export class Controls {
           : ''
       }`
     el('pause').onclick = callbacks.pause
+    el('radar').onclick = callbacks.toggleMap
     controls.querySelectorAll<HTMLButtonElement>('[data-skill]').forEach((b, i) => {
       b.onpointerdown = e => {
         e.preventDefault()
@@ -66,6 +73,10 @@ export class Controls {
     })
   }
   private key(e: KeyboardEvent) {
+    if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      this.callbacks.toggleMap()
+      return
+    }
     if (
       (e.code === 'Escape' ||
         (e.code === 'KeyP' && document.querySelector('#panel.pause') && !el('shade').hidden)) &&

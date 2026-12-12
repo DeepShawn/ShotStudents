@@ -1,4 +1,13 @@
-import { abilities, arsenal, clamp, difficulties, type Profile, type Stats, type Outcome } from './data.ts'
+import {
+  abilities,
+  arsenal,
+  patrolMode,
+  clamp,
+  difficulties,
+  type Profile,
+  type Stats,
+  type Outcome
+} from './data.ts'
 import {
   type Point,
   pos,
@@ -7,6 +16,13 @@ import {
   toward,
   along,
   layout,
+  limit,
+  pads,
+  padRadius,
+  stations,
+  coverHeight,
+  captureRadius,
+  districts,
   wallDistance,
   sphereDistance,
   move
@@ -38,6 +54,7 @@ export interface Orb extends Point {
 export interface Drop extends Point {
   kind: 'health' | 'boost'
   life: number
+  station?: number
 }
 export interface Input {
   x: number
@@ -54,13 +71,18 @@ export type Effect =
   | { type: 'info'; text: string }
 export const neutral = (): Input => ({ x: 0, z: 0, fire: false, zoom: false })
 
+const eyeHeight = 1.65
+const bodyRadius = 0.46
+const maxShot = Math.ceil(Math.SQRT2 * 2 * limit) + 1
 export class Match {
   profile: Profile
   walls: ReturnType<typeof layout>
-  p = pos(0, 1.65, 14)
+  p = pos(0, eyeHeight, 14)
   yaw = 0
   pitch = 0
   velocity = 0
+  launched = false
+  private lastPad?: (typeof pads)[number]
   walking = 0
   zoom = 0
   health: number
@@ -84,8 +106,12 @@ export class Match {
   enemies: Drone[] = []
   projectiles: Orb[] = []
   drops: Drop[] = []
+  private refillIn = stations.map(() => 0)
   time = 0
   wave = 1
+  waypoint?: { x: number; z: number }
+  captured = 0
+  progress = 0
   kills = 0
   bosses = 0
   score = 0
@@ -106,7 +132,22 @@ export class Match {
     this.rng = random
     this.health = this.maxHealth = 100 + 15 * profile.perks[0]
     this.weapon = profile.weapon
-    this.beginWave()
+    stations.forEach((_, i) => this.supply(i))
+    if (this.objective) {
+      this.spawn('scout', 0, 1, true)
+      this.spawn('scout', 2, -9, true)
+      this.spawnIn = 3
+    } else this.beginWave()
+  }
+  get destination() {
+    return this.objective ?? this.waypoint
+  }
+  get objective() {
+    return this.profile.mode === patrolMode ? stations[this.captured] : undefined
+  }
+  get defending() {
+    const goal = this.objective
+    return !!goal && this.p.y < 3.6 && Math.hypot(this.p.x - goal.x, this.p.z - goal.z) <= captureRadius
   }
   get config() {
     return arsenal[this.weapon]
@@ -124,6 +165,7 @@ export class Match {
       kills: this.kills,
       bosses: this.bosses,
       wave: this.wave,
+      captured: this.captured,
       score: this.score,
       time: this.time,
       bestCombo: this.bestCombo
@@ -134,6 +176,9 @@ export class Match {
   }
   private info(text: string) {
     this.emit({ type: 'info', text })
+  }
+  private supply(i: number) {
+    this.drops.push({ ...stations[i], y: 0.95, station: i, life: Infinity })
   }
   private beginWave() {
     this.rest = 0
@@ -149,45 +194,50 @@ export class Match {
             ? Math.min(4 + this.wave, 20)
             : Math.min(4 + 2 * this.wave, 28)
     if (boss) {
-      this.spawn('titan', 0, -5)
+      this.spawn('titan', 0, this.profile.map === 1 ? 0 : -5)
       this.spawnIn = 2.5
     } else this.spawn('scout', 0, 1)
     if (!boss) {
-      this.spawn('scout', -4, -2)
-      this.spawn(this.wave > 1 ? 'guard' : 'scout', 4, 2)
+      const flank = this.profile.map === 2 ? 2.2 : 4
+      this.spawn('scout', -flank, -2)
+      this.spawn(this.wave > 1 ? 'guard' : 'scout', flank, 2)
     }
     this.info(boss ? '泰坦来袭' : '第 ' + this.wave + ' 波')
     this.sound('wave')
   }
+  private spawnPoint(kind: DroneKind) {
+    const { r, height } = drones[kind]
+    // A golden-angle sweep also finds valid sites when the player is in a corner.
+    const start = this.rng() * Math.PI * 2
+    const offset = this.rng()
+    let fallback: Point | undefined
+    for (let i = 0; i < 96; i++) {
+      const angle = start + i * 2.399963
+      const radius = 13 + ((offset + i * 0.414214) % 1) * 11
+      const x = this.p.x + Math.cos(angle) * radius,
+        z = this.p.z + Math.sin(angle) * radius
+      if (
+        Math.max(Math.abs(x), Math.abs(z)) > limit - r ||
+        this.enemies.some(e => Math.hypot(e.x - x, e.z - z) < r + drones[e.kind].r + 0.6)
+      )
+        continue
+      const floor = coverHeight(x, z, r, this.walls)
+      if (!floor) return pos(x, height, z)
+      // A crowded sector can still receive a drone from above a roof.
+      if (!fallback || floor + height < fallback.y) fallback = pos(x, floor + height, z)
+    }
+    return fallback
+  }
   private spawn(kind: DroneKind, x?: number, z?: number, extra = false) {
     const def = drones[kind]
-    if (x == null || z == null || this.wave > 1) {
-      for (let i = 0; i < 60; i++) {
-        x = (this.rng() - 0.5) * 32
-        z = (this.rng() - 0.5) * 32
-        const free = this.walls.every(
-          b => Math.abs(b.x - x!) > b.w / 2 + def.r || Math.abs(b.z - z!) > b.d / 2 + def.r
-        )
-        if (
-          free &&
-          Math.hypot(this.p.x - x, this.p.z - z) > 10 &&
-          this.enemies.every(e => Math.hypot(e.x - x!, e.z - z!) > def.r + drones[e.kind].r)
-        )
-          break
-        if (i === 59) {
-          x = 0
-          z = this.p.z > 0 ? -9 : 9
-        }
-      }
-    }
+    const point = this.wave === 1 && x != null && z != null ? pos(x, def.height, z) : this.spawnPoint(kind)
+    if (!point) return
     const scale = 1 + Math.min(1.8, (this.wave - 1) * 0.065)
     const hp = Math.round(def.hp * scale * (this.profile.mode === 2 && kind === 'titan' ? 1.65 : 1))
     const e: Drone = {
       id: this.serial++,
       kind,
-      x: x!,
-      y: def.height,
-      z: z!,
+      ...point,
       hp,
       max: hp,
       phase: this.rng() * 6.28,
@@ -237,7 +287,7 @@ export class Match {
     this.sound(abilities[i].icon)
   }
   jump() {
-    if (this.p.y <= 1.651 && !this.velocity) this.velocity = 6.6
+    if (!this.velocity) this.velocity = 8.3
   }
   look(dx: number, dy: number) {
     const s = this.profile.sensitivity * 0.01 * (1 - 0.48 * this.zoom)
@@ -282,7 +332,7 @@ export class Match {
           )
         : aim
       let range = Math.min(
-        75,
+        maxShot,
         wallDistance(this.p, dir, this.walls),
         dir.y < 0 ? -this.p.y / dir.y : Infinity
       )
@@ -313,7 +363,7 @@ export class Match {
       }
       const to = along(this.p, dir, range)
       this.emit({ type: 'trace', from: null, to, color: cfg.color })
-      if (range < 70) this.emit({ type: 'sparks', p: to, color: cfg.color, amount: 4 })
+      if (range < maxShot) this.emit({ type: 'sparks', p: to, color: cfg.color, amount: 4 })
     }
     if (!this.ammo[this.weapon]) this.refill()
   }
@@ -343,7 +393,13 @@ export class Match {
     this.sound('kill')
     this.emit({ type: 'sparks', p: { ...e }, color: drones[e.kind].color, amount: titan ? 100 : 34 })
     if (this.kills % 3 === 0 || titan)
-      this.drops.push({ x: e.x, y: 0.8, z: e.z, kind: this.kills % 6 === 0 ? 'boost' : 'health', life: 16 })
+      this.drops.push({
+        x: e.x,
+        y: 0.8 + coverHeight(e.x, e.z, 0.36, this.walls),
+        z: e.z,
+        kind: this.kills % 6 === 0 ? 'boost' : 'health',
+        life: 16
+      })
     if (this.profile.mode === 2 && titan) this.result = 'clear'
   }
   private take(power: number, from: Point) {
@@ -365,14 +421,11 @@ export class Match {
       e.fire -= delta
       const d = dist(e, this.p),
         dir = toward(e, this.p)
-      const blocked = wallDistance(e, dir, this.walls) < d
+      const blocked = wallDistance(e, dir, this.walls, 0, d) < d
       const advance = blocked || d > (melee ? 1.45 : boss ? 12 : 10) ? 1 : melee ? 0 : d < 6 ? -0.6 : 0
-      const lateral = blocked
-        ? (e.id % 2 ? 1 : -1) * 0.85
-        : melee
-          ? 0
-          : Math.cos(e.age * 1.1 + e.phase) * 0.76
-      const speed = delta * def.speed
+      const lateral = blocked || melee ? 0 : Math.cos(e.age * 1.1 + e.phase) * 0.76
+      // Catch up after a long jump, then settle back to the normal combat speed.
+      const speed = delta * (def.speed + clamp((d - 20) * 0.35, 0, 7))
       let dx = dir.x * advance - dir.z * lateral,
         dz = dir.z * advance + dir.x * lateral
       for (const other of this.enemies) {
@@ -383,16 +436,15 @@ export class Match {
           dz += (e.z - other.z) / (sep || 1)
         }
       }
-      // Rise over cover after losing sight of the player.
-      const height =
-        def.height + Math.sin(e.age * 2.4 + e.phase) * 0.24 + (blocked ? Math.min(e.age, 5) : 0)
-      let floor = def.r
-      for (const b of this.walls)
-        if (Math.abs(e.x - b.x) < b.w / 2 + def.r * 0.76 && Math.abs(e.z - b.z) < b.d / 2 + def.r * 0.76)
-          floor = Math.max(floor, b.h + def.r * 0.78)
-      e.y = Math.max(floor, e.y + clamp(height - e.y, -delta * 2, delta * 2))
-      move(e, dx * speed, dz * speed, this.walls, def.r * 0.74, e.y - def.r * 0.75)
-      if (e.fire > 0 || blocked) continue
+      // Look ahead so even a low wall outside the sight ray won't stall a drone.
+      const r = def.r * 0.75
+      const floor = coverHeight(e.x, e.z, r, this.walls)
+      const ahead = coverHeight(e.x + dx * 1.2, e.z + dz * 1.2, r, this.walls)
+      const cruise = def.height + Math.sin(e.age * 2.4 + e.phase) * 0.24
+      const height = Math.max(cruise, ahead + r + 0.32, melee ? this.p.y - 0.2 : 0, blocked ? 6.1 + r : 0)
+      e.y = Math.max(floor + r, e.y + clamp(height - e.y, -delta * 4, delta * 4))
+      move(e, dx * speed, dz * speed, this.walls, r, e.y - r + 1e-5)
+      if (e.fire > 0 || blocked || d > 35) continue
       if (melee) {
         if (d < 2) {
           this.take(def.power, e)
@@ -424,12 +476,7 @@ export class Match {
       const next = along(o, o.v, delta)
       o.life -= delta
       const contact = dist(next, this.p) < 0.66
-      if (
-        contact ||
-        next.y < 0 ||
-        o.life <= 0 ||
-        wallDistance(o, toward(o, next), this.walls, 0.08) < dist(o, next)
-      ) {
+      if (contact || next.y < 0 || o.life <= 0 || wallDistance(o, o.v, this.walls, 0.08, delta) < delta) {
         if (contact) this.take(o.power, o)
         this.projectiles.splice(i, 1)
         this.emit({ type: 'sparks', p: o, color: o.color, amount: 6 })
@@ -439,7 +486,7 @@ export class Match {
   private updatePlayer(dt: number) {
     const { x, z, zoom, fire } = this.input
     const norm = Math.max(1, Math.hypot(x, z)),
-      pace = ((zoom ? 3.9 : 6.8) * dt) / norm
+      pace = ((zoom ? 3.9 : this.launched ? 9.6 : 6.8) * dt) / norm
     const sin = Math.sin(this.yaw),
       cos = Math.cos(this.yaw)
     let dx = (x * cos + z * sin) * pace,
@@ -448,13 +495,31 @@ export class Match {
       dx = this.dashDir.x * dt * 32
       dz = this.dashDir.z * dt * 32
     }
-    move(this.p, dx, dz, this.walls, 0.46, 0)
-    this.walking += Math.hypot(dx, dz) * 1.9
+    const feet = this.p.y - eyeHeight
+    move(this.p, dx, dz, this.walls, bodyRadius, feet + 1e-5)
+    if (!this.velocity) this.walking += Math.hypot(dx, dz) * 1.9
+    const floor = coverHeight(this.p.x, this.p.z, bodyRadius, this.walls)
     this.velocity -= 18 * dt
     this.p.y += this.velocity * dt
-    if (this.p.y < 1.65) {
-      this.p.y = 1.65
+    if (this.p.y <= floor + eyeHeight) {
+      this.p.y = floor + eyeHeight
       this.velocity = 0
+      this.launched = false
+      const pad = floor
+        ? undefined
+        : pads.find(p => (this.p.x - p.x) ** 2 + (this.p.z - p.z) ** 2 < padRadius ** 2)
+      if (pad && pad !== this.lastPad) {
+        this.velocity = 15
+        this.launched = true
+        this.sound('launch')
+        this.info('弹射升空  ·  移动控制落点')
+        this.emit({ type: 'sparks', p: pos(this.p.x, 0.28, this.p.z), color: '#46efff', amount: 12 })
+      }
+      this.lastPad = pad
+    }
+    if (this.waypoint && Math.hypot(this.p.x - this.waypoint.x, this.p.z - this.waypoint.z) < 2) {
+      this.waypoint = undefined
+      this.info('已抵达标记点')
     }
     this.zoom += (Number(zoom) - this.zoom) * Math.min(1, dt * 15)
     for (const k of [
@@ -480,10 +545,17 @@ export class Match {
         this.sound('switch')
       }
     }
+    for (let i = 0; i < stations.length; i++) {
+      if (this.refillIn[i] > 0 && (this.refillIn[i] -= dt) <= 0) this.supply(i)
+    }
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const item = this.drops[i]
       item.life -= dt
-      if (dist(this.p, item) < 2.5 && (item.kind === 'boost' || this.health < this.maxHealth)) {
+      if (
+        dist(this.p, item) < 2.5 &&
+        (item.kind === 'boost' || this.health < this.maxHealth) &&
+        wallDistance(this.p, toward(this.p, item), this.walls, 0, dist(this.p, item)) === Infinity
+      ) {
         if (item.kind === 'health') {
           this.health = Math.min(this.maxHealth, this.health + 35)
           this.info('装甲修复 +35')
@@ -491,6 +563,7 @@ export class Match {
           this.boost = 8
           this.info('火力超载  8s')
         }
+        if (item.station != null) this.refillIn[item.station] = 30
         this.sound('pickup')
         this.drops.splice(i, 1)
       } else if (item.life <= 0) this.drops.splice(i, 1)
@@ -498,6 +571,34 @@ export class Match {
     if (fire || this.profile.auto) {
       const target = this.target()
       if (fire || target) this.fire(target)
+    }
+  }
+  private patrol(dt: number) {
+    if (this.defending) {
+      this.progress += dt / 4
+      if (this.progress >= 1 - 1e-8) {
+        this.sound('wave')
+        this.info(districts[this.captured] + '已守住  ·  +250')
+        this.score += 250
+        this.health = Math.min(this.maxHealth, this.health + 25)
+        this.captured++
+        this.progress = 0
+        if (!this.objective) {
+          this.result = 'clear'
+          return
+        }
+      }
+    }
+    this.spawnIn -= dt
+    if (this.spawnIn <= 0 && this.enemies.length < 3 + this.captured) {
+      const roll = this.rng()
+      this.spawn(
+        roll < 0.25 ? 'hunter' : this.captured > 0 && roll > 0.8 ? 'guard' : 'scout',
+        undefined,
+        undefined,
+        true
+      )
+      this.spawnIn = 3.4 - this.captured * 0.35
     }
   }
   private step(dt: number) {
@@ -511,6 +612,7 @@ export class Match {
     }
     this.updateEnemies(dt)
     if (this.result) return
+    if (mode === patrolMode) return this.patrol(dt)
     if (this.rest > 0) {
       this.rest -= dt
       if (this.rest <= 0) {

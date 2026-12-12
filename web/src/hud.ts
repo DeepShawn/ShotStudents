@@ -1,6 +1,6 @@
 import { Vector3, type PerspectiveCamera } from 'three'
 import { type Match, type Effect, drones } from './match.ts'
-import { type Point, dist, toward, wallDistance } from './space.ts'
+import { type Point, dist, toward, wallDistance, limit, pads, districts, sector } from './space.ts'
 import { format, modes } from './data.ts'
 import { mobile, el } from './menu.ts'
 
@@ -18,6 +18,9 @@ export class Hud {
   private timer = 0
   private damageAngle = 0
   private scale = 1
+  private radius = 0
+  private left = mobile ? 24 : 30
+  private top = mobile ? 13 : 24
   private w = 0
   private h = 0
   private game: Match
@@ -29,7 +32,9 @@ export class Hud {
     this.info(
       modes[game.profile.mode].name +
         '  /  ' +
-        ['第 1 波', '90 秒内击破 25 架敌机', '泰坦来袭', '第 1 波'][game.profile.mode]
+        ['第 1 波', '90 秒内击破 25 架敌机', '泰坦来袭', '第 1 波', '在光圈内累计驻守 4 秒'][
+          game.profile.mode
+        ]
     )
   }
   resize() {
@@ -37,6 +42,14 @@ export class Hud {
     this.w = innerWidth
     this.h = innerHeight
     this.scale = Math.min(1.42, Math.max(0.68, Math.min(this.w / 1230, this.h / 675)))
+    this.radius = this.w < 650 ? 47 : mobile ? 58 : 67
+    const size = this.radius * 2 * this.scale + 'px'
+    Object.assign(el('radar').style, {
+      left: this.left * this.scale + 'px',
+      top: this.top * this.scale + 'px',
+      width: size,
+      height: size
+    })
     this.canvas.width = this.w * ratio
     this.canvas.height = this.h * ratio
     this.c.setTransform(ratio, 0, 0, ratio, 0, 0)
@@ -109,7 +122,7 @@ export class Hud {
     c.clip()
     c.lineWidth = 1.5
     c.rotate(-g.yaw)
-    const s = r / 23
+    const s = r / 27
     for (const wall of g.walls)
       this.rect(
         (wall.x - g.p.x - wall.w / 2) * s,
@@ -119,16 +132,32 @@ export class Hud {
         '#b6d5ed54'
       )
     c.strokeStyle = '#8cc2db70'
-    c.strokeRect((-19 - g.p.x) * s, (-19 - g.p.z) * s, 38 * s, 38 * s)
-    for (const e of [...g.enemies, ...g.drops]) {
-      const factor = Math.min(s, (r - 4) / (Math.hypot(e.x - g.p.x, e.z - g.p.z) || 1))
-      this.circle(
-        (e.x - g.p.x) * factor,
-        (e.z - g.p.z) * factor,
-        e.kind === 'titan' ? 6 : 3.2,
-        'hp' in e ? red : e.kind === 'health' ? '#61ffc2' : accent,
-        true
-      )
+    c.strokeRect((-limit - g.p.x) * s, (-limit - g.p.z) * s, 2 * limit * s, 2 * limit * s)
+    for (const p of pads) {
+      const u = (p.x - g.p.x) * s,
+        v = (p.z - g.p.z) * s
+      if (Math.abs(u) > r || Math.abs(v) > r) continue
+      this.circle(u, v, 3.2, cyan)
+    }
+    for (const e of g.drops) {
+      const dx = e.x - g.p.x,
+        dz = e.z - g.p.z
+      const factor = Math.min(s, (r - 5) / (Math.hypot(dx, dz) || 1))
+      this.circle(dx * factor, dz * factor, 2.8, e.kind === 'health' ? '#62ffb7' : accent, true)
+    }
+    for (const e of g.enemies) {
+      const dx = e.x - g.p.x,
+        dz = e.z - g.p.z
+      const factor = Math.min(s, (r - 5) / (Math.hypot(dx, dz) || 1))
+      this.circle(dx * factor, dz * factor, e.kind === 'titan' ? 6 : 3.5, red, true)
+    }
+    const dest = g.destination
+    if (dest) {
+      const dx = dest.x - g.p.x,
+        dz = dest.z - g.p.z
+      const k = Math.min(s, (r - 9) / (Math.hypot(dx, dz) || 1))
+      c.lineWidth = 2.5
+      this.circle(dx * k, dz * k, 6.6, accent)
     }
     c.rotate(g.yaw)
     this.circle(0, 0, r - 1, '#a8dfffaa')
@@ -178,24 +207,35 @@ export class Hud {
       compact = this.w < 650
     c.save()
     c.scale(s, s)
-    const top = mobile ? 13 : 24,
-      left = mobile ? 24 : 30
-    const radius = compact ? 44 : mobile ? 55 : 63
+    const { top, left, radius } = this
     this.radar(left + radius, top + radius, radius)
     const rx = compact ? W / 2 : left + radius * 2 + 20
     const align = compact ? 'center' : 'left'
-    const goal =
-      mode === 2
+    const goal = g.objective
+      ? '据点  ' + g.captured + ' / 4'
+      : mode === 2
         ? '泰坦决战'
         : mode === 1
           ? '限时突袭'
           : g.rest > 0
             ? '下一波  ' + Math.ceil(g.rest) + ' s'
             : '第 ' + g.wave + ' 波' + (mode === 0 ? '  /  5' : '')
-    const remain =
-      mode === 1 ? Math.ceil(90 - g.time) + 's  ·  ' + g.kills + ' / 25' : '剩余敌机  ' + g.remaining
+    const remain = g.objective
+      ? '驻守进度  ' + Math.floor(g.progress * 100) + '%'
+      : mode === 1
+        ? Math.ceil(90 - g.time) + 's  ·  ' + g.kills + ' / 25'
+        : '剩余敌机  ' + g.remaining
     this.text(goal, rx, top + 19, 22, '#fff', align)
     this.text(remain, rx, top + 48, 16, light, align)
+    const zone = sector(g.p.x, g.p.z)
+    this.text(
+      zone + (compact ? '' : mobile ? '  ·  点击雷达' : '  ·  M 全图'),
+      rx,
+      top + 75,
+      16,
+      cyan,
+      align
+    )
     const right = W - (mobile ? 110 : 100)
     this.text('得分', right, top + 9, 14, accent, 'right')
     this.text(format(g.score), right, top + 37, 30, '#fff', 'right', true)
@@ -206,6 +246,10 @@ export class Hud {
       this.text('泰坦守卫', W / 2, y, 16, '#fff')
       this.rect(W * 0.355, y + 18, W * 0.29, 7, bg)
       this.rect(W * 0.355, y + 18, (W * 0.29 * boss.hp) / boss.max, 7, red)
+    }
+    if (g.destination) {
+      const y = compact ? top + 112 : boss ? top + 58 : top + 24
+      this.guide(W / 2, y, g.destination)
     }
     if (this.timer > 0) {
       c.globalAlpha = Math.min(1, this.timer * 2)
@@ -238,6 +282,41 @@ export class Hud {
     )
     if (g.reloading) this.text('能量补充中', W / 2, H * 0.58, 16, g.config.color)
     if (g.boost > 0) this.text('超载 ' + Math.ceil(g.boost) + 's', a, y - 53, 18, accent, 'right')
+    c.restore()
+  }
+  private guide(x: number, y: number, destination: { x: number; z: number }) {
+    const g = this.game,
+      c = this.c
+    const dx = destination.x - g.p.x,
+      dz = destination.z - g.p.z
+    const title = g.objective ? districts[g.captured] : '标记点'
+    const progress = g.defending
+    c.save()
+    c.translate(x, y)
+    this.rect(-108, -20, 216, 40, bg)
+    this.rect(-108, -20, 3, 40, accent)
+    const distance = Math.ceil(Math.hypot(dx, dz))
+    this.text(
+      title + (progress ? '  ·  驻守中' : '  ·  ' + distance + ' m'),
+      15,
+      0,
+      18,
+      progress ? cyan : '#fff'
+    )
+    if (g.objective) this.rect(-108, 17, 216 * g.progress, 3, cyan)
+    c.translate(-78, 0)
+    if (progress) {
+      this.circle(0, 0, 8, cyan, true)
+    } else {
+      c.rotate(Math.atan2(dx, -dz) - g.yaw)
+      c.beginPath()
+      c.moveTo(0, -12)
+      c.lineTo(9, 9)
+      c.lineTo(0, 5)
+      c.lineTo(-9, 9)
+      c.fillStyle = accent
+      c.fill()
+    }
     c.restore()
   }
   private project(p: Point) {

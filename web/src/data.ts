@@ -1,8 +1,10 @@
+export const patrolMode = 4
 export const modes = [
-  { name: '经典生存', icon: 'layers', text: '抵御五波机械军团，击破最后的守卫。' },
+  { name: '经典生存', icon: 'layers', text: '击破五波敌机与泰坦。' },
   { name: '限时突袭', icon: 'timer', text: '在 90 秒内击破 25 架敌机。' },
-  { name: '泰坦决战', icon: 'titan', text: '直面泰坦，躲开脉冲弹幕与增援。' },
-  { name: '无尽狂潮', icon: 'infinity', text: '不断迎战更强的敌群，每五波出现泰坦。' }
+  { name: '泰坦决战', icon: 'titan', text: '躲开弹幕，击破泰坦。' },
+  { name: '无尽狂潮', icon: 'infinity', text: '敌群持续增强，每五波出现泰坦。' },
+  { name: '据点巡防', icon: 'flag', text: '依次前往四座外围据点，在光圈内累计驻守 4 秒。' }
 ]
 export const difficulties = [
   { name: '休闲', damage: 0.55, speed: 0.75, reward: 0.8 },
@@ -104,7 +106,7 @@ export function defaults(touch: boolean) {
     weapon: 0,
     owned: [true, true, false, false],
     perks: [0, 0, 0],
-    best: [0, 0, 0, 0],
+    best: modes.map(() => 0),
     sound: true,
     music: true,
     assist: true,
@@ -180,6 +182,7 @@ export interface Stats {
   bosses: number
   bestCombo: number
   wave: number
+  captured?: number
   time: number
 }
 export function reward(p: Profile, stats: Stats) {

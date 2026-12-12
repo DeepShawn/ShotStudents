@@ -582,8 +582,57 @@ nav svg {
   margin-top: 0.25em;
   line-height: 1.55;
 }
+#panel.mission .maps .option {
+  overflow: hidden;
+  height: 6.1em;
+  align-items: flex-start;
+  justify-content: flex-end;
+  flex-direction: column;
+  padding: 0.48em 0.72em;
+  background: #0b1d30;
+}
+.maps img,
+.maps .option::before {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.maps .option::before {
+  content: '';
+  z-index: 1;
+  background: linear-gradient(0deg, #071125f5, transparent 72%);
+}
+.maps .option:not(.selected) img {
+  filter: saturate(0.8) brightness(0.85);
+}
+.maps .option:hover img {
+  filter: none;
+}
 .maps span {
-  font: 700 1em var(--num);
+  font: 700 0.94em var(--num);
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0.2em 0.7em 0.2em 0.48em;
+  z-index: 1;
+  background: #081427df;
+  clip-path: polygon(0 0, 100% 0, 86% 100%, 0 100%);
+}
+.maps .option.selected::after {
+  z-index: 1;
+}
+.maps b {
+  position: relative;
+  z-index: 1;
+  text-shadow: 0 1px 3px #061020;
+}
+#panel.mission h3 {
+  margin-top: 0.65em;
+}
+#panel.mission .bottom {
+  margin-top: 1.05em;
 }
 .option.selected {
   border-color: var(--gold);
@@ -1137,6 +1186,138 @@ input {
     gap: 0.38em;
   }
   .credit svg:last-child {
+    display: none;
+  }
+}
+.mission [data-go='mode']:last-child {
+  grid-column: 1/-1;
+  border-left: 3px solid var(--cyan);
+}
+.mission [data-go='mode']:last-child:not(.selected) svg {
+  color: var(--cyan);
+}
+#controls #radar {
+  border: none;
+  background: transparent;
+}
+#panel.tactical {
+  width: min(100%, 57em, calc(90vh + 17em));
+  padding-bottom: 1em;
+}
+#tactical-map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 17.5em;
+  align-items: center;
+  gap: 1.8em;
+}
+#chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: calc(94vh - 7em);
+  background: #08182a;
+  border: 1px solid #466078;
+}
+#chart.markable {
+  cursor: crosshair;
+}
+.map-name {
+  font-weight: 900;
+  font-size: 1.4em;
+  margin-bottom: 0.25em;
+  word-spacing: 0.2em;
+}
+#tactical-map .legend {
+  margin: 1.35em 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1em 0.5em;
+  padding: 1em 0;
+  border-block: 1px solid var(--line);
+}
+.legend span {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+}
+.destination {
+  font-weight: 700;
+  color: var(--gold);
+}
+#tactical-map p {
+  margin: 0.3em 0 1.4em;
+}
+#unmark {
+  text-decoration: underline;
+  color: var(--cyan);
+}
+#tactical-map .primary {
+  width: 100%;
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  #tactical-map .legend {
+    margin: 0.55em 0;
+    padding: 0.55em 0;
+    row-gap: 0.5em;
+  }
+  #tactical-map p {
+    margin: 0 0 0.55em;
+  }
+  #panel.tactical {
+    width: min(100%, calc(90vh + 18em));
+  }
+  #chart {
+    max-height: calc(94vh - 5.4em);
+  }
+}
+@media (orientation: portrait), (max-width: 540px) {
+  #tactical-map {
+    grid-template-columns: 1fr;
+    gap: 0.85em;
+  }
+  #chart {
+    max-height: 51vh;
+    aspect-ratio: 1;
+    margin: auto;
+    max-width: 51vh;
+  }
+  #tactical-map .legend {
+    grid-template-columns: repeat(3, 1fr);
+    margin: 0.6em 0;
+    padding: 0.65em 0;
+    gap: 0.5em;
+  }
+  #tactical-map p {
+    margin: 0.1em 0 0.8em;
+  }
+  #panel.tactical {
+    width: min(100%, calc(51vh + 4em));
+  }
+}
+@media (orientation: landscape) and (min-width: 640px) and (max-height: 620px) {
+  #panel.mission {
+    width: min(100%, 68em);
+    padding-inline: 1.25em;
+  }
+  .mission .panel-head {
+    margin-inline: -1.25em;
+    padding-inline: 1.25em;
+  }
+  .mission-options {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    column-gap: 1.5em;
+  }
+  .mission-options .option {
+    padding: 0.6em 0.42em;
+    gap: 0.42em;
+  }
+  .mission-options .bottom .primary {
+    padding-inline: 1em;
+  }
+}
+@media (orientation: landscape) and (min-width: 640px) and (max-width: 740px) {
+  .mission-options .two .option > svg {
     display: none;
   }
 }

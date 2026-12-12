@@ -2,7 +2,17 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { arsenal, defaults, purchase, reward, load, save, rank } from '../web/src/data.ts'
 import { Match } from '../web/src/match.ts'
-import { layout, pos, sight, wallDistance, dist, toward, sphereDistance } from '../web/src/space.ts'
+import {
+  limit,
+  stations,
+  layout,
+  pos,
+  sight,
+  wallDistance,
+  dist,
+  toward,
+  sphereDistance
+} from '../web/src/space.ts'
 
 function setup(mode = 0, map = 0) {
   let seed = 3312
@@ -38,7 +48,7 @@ test('dash stops at cover and boundaries on every map', () => {
     assert.ok(g.p.z >= wall.z + wall.d / 2 + 0.45)
     g.input.z = -1
     g.advance(8)
-    assert.ok(g.p.z <= 18.55)
+    assert.ok(g.p.z <= limit - 0.46)
   }
 })
 test('aim assist and auto fire, magazine recharge and gear restrictions', () => {
@@ -93,7 +103,7 @@ test('a pickup restores health and despawns exactly once', () => {
   g.drops.push({ ...g.p, kind: 'health', life: 10 })
   g.advance(0.05)
   assert.equal(g.health, 87)
-  assert.equal(g.drops.length, 0)
+  assert.equal(g.drops.length, stations.length)
 })
 test('purchasing is bounded, persistent and cannot double charge', () => {
   const p = defaults(false)
@@ -159,7 +169,7 @@ function play(mode: number, map: number) {
   return g
 }
 for (const map of [0, 1, 2])
-  test('all modes can progress on map ' + map, () => {
+  test('survival, timed, titan and endless modes can progress on map ' + map, () => {
     const classic = play(0, map)
     assert.equal(classic.result, 'clear')
     assert.equal(classic.bosses, 1)

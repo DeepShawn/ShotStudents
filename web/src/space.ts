@@ -11,8 +11,27 @@ export interface Cover {
   w: number
   d: number
   h: number
+  style?: 'cargo' | 'bay' | 'relay'
 }
-export const limit = 19
+export const deckSize = 80
+export const limit = deckSize / 2 - 1
+export const padRadius = 1.65
+export const pads = [-20, 0, 20].flatMap(x => [-20, 0, 20].filter(z => x || z).map(z => ({ x, z })))
+export const captureRadius = 4
+export const stations = [
+  { x: 0, z: -33, kind: 'boost' },
+  { x: 33, z: 0, kind: 'health' },
+  { x: 0, z: 33, kind: 'boost' },
+  { x: -33, z: 0, kind: 'health' }
+] as const
+
+export const districts = ['北部船坞', '东部货场', '南部机坪', '西部阵列'] as const
+export function sector(x: number, z: number) {
+  if (Math.max(Math.abs(x), Math.abs(z)) < 20) return '中央广场'
+  if (Math.abs(x) > Math.abs(z)) return districts[x > 0 ? 1 : 3]
+  return districts[z > 0 ? 2 : 0]
+}
+
 export const pos = (x = 0, y = 0, z = 0): Point => ({ x, y, z })
 export const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 export const along = (p: Point, v: Point, d: number) => pos(p.x + v.x * d, p.y + v.y * d, p.z + v.z * d)
@@ -49,20 +68,98 @@ export function layout(map: number) {
       block(side * 6, side * 11, 2, 2, 1.5)
     }
   }
+  // Each wing has a straight supply lane, a side route and a different corner stronghold.
+  // Rotate the floor plans around the original plaza without scaling the player's surroundings.
+  for (let i = 0; i < 4; i++) {
+    const add = (
+      across: number,
+      out: number,
+      width: number,
+      depth: number,
+      h: number,
+      style: Cover['style'] = 'cargo'
+    ) => {
+      const x = [across, out, -across, -out][i]
+      const z = [-out, across, out, -across][i]
+      blocks.push({ x, z, w: i % 2 ? depth : width, d: i % 2 ? width : depth, h, style })
+    }
+    const pattern = (i + map) % 4
+    if (pattern === 0) {
+      // Twin loading bays flanking the runway.
+      for (const side of [-1, 1]) {
+        add(side * 8, 26, 6, 5, 4.6, 'bay')
+        add(side * 14, 25, 3, 3, 1.5)
+        add(side * 11, 33, 8, 2.5, 1.7)
+      }
+      add(28, 29, 8, 6, 3.1, 'bay')
+      add(34.5, 27, 3, 3, 1.55)
+      add(23, 34.5, 4, 2.5, 1.55)
+    } else if (pattern === 1) {
+      // Staggered aisles through the freight yard.
+      add(-12, 24, 9, 2.6, 2.9)
+      add(-6, 30, 3, 6.4, 1.6)
+      add(-14, 33, 4, 4, 5.2, 'relay')
+      add(7, 24, 5, 3, 1.55)
+      add(14, 27, 3, 7, 3.2)
+      add(9, 34, 7, 2.5, 1.55)
+      add(28, 24, 9, 3, 1.6)
+      add(25, 31, 3, 6, 3.2)
+      add(32, 33, 6, 3, 4.8, 'bay')
+    } else if (pattern === 2) {
+      // Open landing apron and ascending steps to the observation roof.
+      for (const side of [-1, 1]) {
+        add(side * 14, 26, 4.4, 6, 4.9, 'bay')
+        add(side * 6, 26, 3.4, 3.4, 1.6)
+        add(side * 16, 34, 6, 2.5, 1.5)
+      }
+      add(25, 28, 3, 4, 1.6)
+      add(29, 28, 3, 4, 3.2)
+      add(33.5, 28, 4, 6, 4.8, 'relay')
+      add(27, 34, 6, 2, 1.5)
+    } else {
+      // Antenna bases leave a diagonal route between tall and low cover.
+      add(-7, 24, 4, 4, 5.4, 'relay')
+      add(-14, 27, 4, 4, 1.5)
+      add(-9, 33, 6, 3, 3)
+      add(11, 24, 8, 2, 1.5)
+      add(7, 31, 4, 4, 5.4, 'relay')
+      add(15, 33, 4, 3, 1.6)
+      add(24, 26, 3, 6, 2.8)
+      add(31, 32, 7, 5, 4.6, 'bay')
+      add(33, 24, 4, 2.4, 1.5)
+    }
+  }
   return blocks
 }
 
+// Use the same footprint and edge tolerance as the horizontal collision solver.
+export function coverHeight(x: number, z: number, radius: number, walls: Cover[]) {
+  let top = 0
+  for (const b of walls) {
+    if (
+      b.h > top &&
+      Math.abs(x - b.x) < b.w / 2 + radius - 1e-5 &&
+      Math.abs(z - b.z) < b.d / 2 + radius - 1e-5
+    )
+      top = b.h
+  }
+  return top
+}
+
 // Slab intersection. Distances are in world units for a unit direction.
-export function wallDistance(start: Point, dir: Point, walls: Cover[], pad = 0) {
+export function wallDistance(start: Point, dir: Point, walls: Cover[], pad = 0, maxRange = Infinity) {
   let nearest = Infinity
   const ix = 1 / (dir.x || 1e-10),
     iy = 1 / (dir.y || 1e-10),
     iz = 1 / (dir.z || 1e-10)
+  const reachX = (Math.abs(dir.x) || 1e-10) * maxRange,
+    reachZ = (Math.abs(dir.z) || 1e-10) * maxRange
   for (const b of walls) {
     const dx = b.x - start.x,
       dz = b.z - start.z,
       w = b.w / 2 + pad,
       d = b.d / 2 + pad
+    if (Math.abs(dx) > w + reachX || Math.abs(dz) > d + reachZ) continue
     const x1 = (dx - w) * ix,
       x2 = (dx + w) * ix,
       z1 = (dz - d) * iz,
@@ -70,7 +167,8 @@ export function wallDistance(start: Point, dir: Point, walls: Cover[], pad = 0) 
     const y1 = -start.y * iy,
       y2 = (b.h + pad - start.y) * iy
     const t = Math.max(0, Math.min(x1, x2), Math.min(z1, z2), Math.min(y1, y2))
-    if (t < nearest && t <= Math.min(Math.max(x1, x2), Math.max(z1, z2), Math.max(y1, y2))) nearest = t
+    if (t <= maxRange && t < nearest && t <= Math.min(Math.max(x1, x2), Math.max(z1, z2), Math.max(y1, y2)))
+      nearest = t
   }
   return nearest
 }

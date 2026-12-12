@@ -6,11 +6,12 @@ import { Match } from './match.ts'
 import { AudioEngine } from './audio.ts'
 import { Controls } from './input.ts'
 import { Hud } from './hud.ts'
+import { renderMap } from './navigation.ts'
 
 const profile = load(mobile)
 const menu = new Menu(profile)
 const sound = new AudioEngine(profile)
-const controls = new Controls({ pause, back: () => menu.back() })
+const controls = new Controls({ pause, toggleMap, back: () => menu.back() })
 const canvas = el('world') as HTMLCanvasElement
 let renderer: ReturnType<typeof createRenderer> | undefined
 let match: Match | undefined, view: View | undefined, hud: Hud | undefined
@@ -67,12 +68,22 @@ function start() {
     menu.show('error')
   }
 }
-function pause() {
-  if (!match || match.result || menu.page) return
+function freeze(page: 'pause' | 'tactical') {
   controls.stop()
   cancelAnimationFrame(frame)
   sound.update(true, true)
-  menu.show('pause')
+  menu.show(page)
+}
+function pause() {
+  if (!match || match.result || (menu.page && menu.page !== 'tactical')) return
+  freeze('pause')
+}
+function toggleMap() {
+  if (!match || match.result) return
+  if (menu.page === 'tactical') return resume()
+  if (menu.page) return
+  freeze('tactical')
+  renderMap(el('tactical-map'), match)
 }
 function resume() {
   if (!match || match.result) return

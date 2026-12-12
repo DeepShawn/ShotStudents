@@ -5,7 +5,7 @@ import { flyby } from './details.ts'
 import { drone, emitter, drop } from './models.ts'
 import { disposeGraph, glowTexture, lights } from './geometry.ts'
 import { clamp } from './data.ts'
-import type { Point } from './space.ts'
+import { type Point, coverHeight, captureRadius } from './space.ts'
 
 const vec = (p: Point) => new T.Vector3(p.x, p.y, p.z)
 const up = new T.Vector3(0, 1, 0)
@@ -30,6 +30,35 @@ function flare(c: string, size: number) {
   const sprite = new T.Sprite(mat)
   sprite.scale.setScalar(size)
   return sprite
+}
+function objectiveRing() {
+  const group = new T.Group()
+  const ring = new T.Mesh(
+    new T.RingGeometry(captureRadius - 0.17, captureRadius, 64),
+    new T.MeshBasicMaterial({ color: 0xffdb5f, side: T.DoubleSide })
+  )
+  ring.rotation.x = -Math.PI / 2
+  const glow = new T.Mesh(
+    new T.CylinderGeometry(captureRadius, captureRadius, 1.8, 64, 1, true),
+    new T.ShaderMaterial({
+      vertexShader: `varying float strength;
+        void main(){
+          strength=1.-uv.y;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
+      fragmentShader: `varying float strength;
+        void main(){
+          gl_FragColor=vec4(1.,.67,.09,strength*strength*.63);
+        }`,
+      transparent: true,
+      side: T.DoubleSide,
+      depthWrite: false,
+      blending: T.AdditiveBlending
+    })
+  )
+  glow.position.y = 0.9
+  group.add(ring, glow)
+  return group
 }
 function shadow() {
   const obj = new T.Mesh(
@@ -124,6 +153,7 @@ export class View {
   private eye = new T.PerspectiveCamera(57, 1, 0.018, 6)
   private rig = new T.Group()
   private muzzle = new T.Sprite()
+  private objective?: T.Group
   private background: T.Mesh
   private particles = new Particles()
   private actors = new Map<Actor, Model>()
@@ -131,12 +161,19 @@ export class View {
   private weapon = -1
   private game: Match
   private renderer: T.WebGLRenderer
+  private renderScale = 1
+  private sampleTime = 0
+  private frames = 0
   constructor(game: Match, renderer: T.WebGLRenderer) {
     this.game = game
     this.renderer = renderer
     this.background = sky(panorama, game.profile.map)
     this.field.add(this.background, this.particles.points, this.shuttle)
     arena(this.field, game.walls, game.profile.map)
+    if (game.objective) {
+      this.objective = objectiveRing()
+      this.field.add(this.objective)
+    }
     lights(this.foreground)
     this.resize()
     this.equip()
@@ -147,10 +184,25 @@ export class View {
       quality = this.game.profile.quality
     const max = [760000, 1520000, 3100000][quality]
     const factor = Math.min(window.devicePixelRatio * [0.72, 1, 1.35][quality], Math.sqrt(max / w / h))
-    this.renderer.setPixelRatio(factor)
+    this.renderer.setPixelRatio(factor * (quality === 1 ? this.renderScale : 1))
     this.renderer.setSize(w, h, false)
     this.camera.aspect = this.eye.aspect = w / h
     this.eye.updateProjectionMatrix()
+  }
+  // Only the balanced preset adapts. Leave text, controls and the radar at native resolution.
+  private adjustResolution(dt: number) {
+    if (this.game.profile.quality !== 1 || !dt) return
+    this.frames++
+    this.sampleTime += dt
+    if (this.sampleTime < 2.5) return
+    const fps = this.frames / this.sampleTime
+    this.frames = this.sampleTime = 0
+    const change = fps < 32 ? -0.14 : fps > 54 ? 0.07 : 0
+    const next = clamp(this.renderScale + change, 0.72, 1)
+    if (Math.abs(this.renderScale - next) > 0.01) {
+      this.renderScale = next
+      this.resize()
+    }
   }
   private equip() {
     this.foreground.remove(this.rig)
@@ -228,7 +280,7 @@ export class View {
       const { body, ground, eye } = model
       body.position.copy(obj)
       if (ground) {
-        ground.position.set(obj.x, 0.014, obj.z)
+        ground.position.set(obj.x, coverHeight(obj.x, obj.z, 0, game.walls) + 0.035, obj.z)
         const r = 'hp' in obj ? drones[obj.kind].r : 0.68
         ground.scale.set(3.5 * r, 2.5 * r, 1)
       }
@@ -246,6 +298,7 @@ export class View {
   }
   draw(dt: number) {
     const game = this.game
+    this.adjustResolution(dt)
     if (this.weapon !== game.weapon) this.equip()
     const shake = game.profile.shake ? game.hurt * 0.026 : 0
     const bob = game.profile.shake ? Math.sin(game.walking) * 0.018 : 0
@@ -257,11 +310,21 @@ export class View {
       shake * Math.cos(game.time * 53),
       'YXZ'
     )
-    this.camera.fov = (this.camera.aspect < 1 ? 82 : 68) - game.zoom * 22 + game.dash * 38
+    this.camera.fov =
+      (this.camera.aspect < 1 ? 82 : 68) -
+      game.zoom * 22 +
+      game.dash * 38 +
+      (game.launched ? 4 * Math.sin((game.p.y - 1.65) * 0.245) : 0)
     this.camera.updateProjectionMatrix()
     this.background.position.copy(this.camera.position)
-    this.shuttle.position.set(((game.time * 8 + 42) % 124) - 62, 12 + Math.sin(game.time * 0.37), -42)
+    this.shuttle.position.set(((game.time * 8 + 42) % 124) - 62, 17 + Math.sin(game.time * 0.37), -36)
     this.shuttle.rotation.z = 0.07 * Math.cos(game.time)
+    if (this.objective) {
+      const dest = game.objective
+      this.objective.visible = !!dest
+      if (dest) this.objective.position.set(dest.x, 0.055, dest.z)
+      this.objective.scale.y = 1 + 0.14 * Math.sin(game.time * 3.6)
+    }
     this.syncActors()
     this.particles.move(dt)
     for (let i = this.flashes.length - 1; i >= 0; i--) {

@@ -81,12 +81,19 @@ export function drop(health: boolean) {
     color = health ? '#49ffab' : '#ffca33'
   a.box(0, 0, 0, 0.72, 0.72, 0.72, carbon, 0.12)
   for (const s of [-1, 1]) {
-    for (const [w, h] of [
-      [0.13, 0.49],
-      [0.49, 0.13]
-    ]) {
-      a.box(0, 0, s * 0.365, w, h, 0.04, color, 0, flat, true)
-      a.box(s * 0.365, 0, 0, 0.04, h, w, color, 0, flat, true)
+    const glyph = health
+      ? [
+          [0, 0, 0.13, 0.49, 0],
+          [0, 0, 0.49, 0.13, 0]
+        ]
+      : [
+          [0.043, 0.124, 0.117, 0.32, -0.5],
+          [0, 0, 0.28, 0.097, 0],
+          [-0.043, -0.124, 0.117, 0.32, -0.5]
+        ]
+    for (const [u, v, w, h, angle] of glyph) {
+      a.box(s * u, v, s * 0.365, w, h, 0.04, color, 0, [0, 0, s * angle], true)
+      a.box(s * 0.365, v, -s * u, 0.04, h, w, color, 0, [s * angle, 0, 0], true)
     }
   }
   a.hoop(0, -0.57, 0, 0.54, 0.025, color, front, true)

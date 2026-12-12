@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { maps } from './data.ts'
 import { Parts, glowTexture, paint } from './geometry.ts'
-import type { Cover } from './space.ts'
+import { type Cover, districts, pads, limit } from './space.ts'
 
 export function signage(scene: T.Scene, walls: Cover[], map: number) {
   const theme = maps[map]
@@ -32,7 +32,7 @@ export function signage(scene: T.Scene, walls: Cover[], map: number) {
   })
   const base = new T.PlaneGeometry(1, 1)
   for (const b of walls)
-    if (b.h > 3) {
+    if (!b.style && b.h > 3) {
       for (const axis of [0, 1])
         for (const s of [-1, 1]) {
           const label = new T.Mesh(base, material)
@@ -59,12 +59,64 @@ export function signage(scene: T.Scene, walls: Cover[], map: number) {
     opacity: 0.73
   })
   for (const wall of walls) {
+    if (wall.style) continue
     for (const s of [-1, 1]) {
       const halo = new T.Sprite(g)
       halo.position.set(wall.x, wall.h * 0.46, wall.z + s * (wall.d * 0.5 + 0.12))
       halo.scale.set(1.57, 0.76, 1)
       scene.add(halo)
     }
+  }
+  const arrow = new T.SpriteMaterial({
+    map: paint(128, 128, c => {
+      c.strokeStyle = '#a9ffff'
+      c.shadowColor = '#00ddff'
+      c.shadowBlur = 12
+      c.lineWidth = 14
+      for (const y of [26, 64]) {
+        c.beginPath()
+        c.moveTo(20, y + 30)
+        c.lineTo(64, y)
+        c.lineTo(108, y + 30)
+        c.stroke()
+        c.stroke()
+      }
+    }),
+    depthWrite: false,
+    transparent: true
+  })
+  for (const p of pads) {
+    const sign = new T.Sprite(arrow)
+    sign.scale.setScalar(1.06)
+    sign.position.set(p.x, 0.8, p.z)
+    scene.add(sign)
+  }
+  for (const [i, name] of districts.entries()) {
+    const sign = paint(640, 188, c => {
+      const color = i % 2 ? '#64ffbe' : '#ffca55'
+      c.fillStyle = '#07162c'
+      c.fillRect(0, 0, 640, 188)
+      c.fillStyle = color
+      c.fillRect(0, 0, 172, 188)
+      c.fillRect(172, 0, 468, 7)
+      c.fillRect(172, 181, 468, 7)
+      c.fillStyle = '#102645'
+      c.font = '900 italic 148px Arial'
+      c.fillText('NESW'[i], 25, 148)
+      c.fillStyle = '#fff'
+      c.font = 'bold 75px "Noto Sans CJK SC",sans-serif'
+      c.fillText(name, 214, 97)
+      c.fillStyle = color
+      c.font = 'bold 29px Arial'
+      c.fillText('0' + (i + 1) + '   /   ' + ['SHIPYARD', 'CARGO', 'LANDING', 'ARRAY'][i], 218, 150)
+      for (let k = 0; k < 4; k++) c.fillRect(543 + k * 16, 43, 8, 108)
+    })
+    const label = new T.Mesh(base, new T.MeshBasicMaterial({ map: sign }))
+    const yaw = (-i * Math.PI) / 2
+    label.position.set(-Math.sin(yaw) * (limit + 1.6), 2.38, -Math.cos(yaw) * (limit + 1.6))
+    label.rotation.y = yaw
+    label.scale.set(8.5, 2.5, 1)
+    scene.add(label)
   }
   const sun = new T.Sprite(
     new T.SpriteMaterial({
