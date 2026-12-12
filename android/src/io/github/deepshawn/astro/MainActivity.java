@@ -114,6 +114,7 @@ public final class MainActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("星 际 射 手");
         title.setTextSize(25);
+        title.setGravity(Gravity.CENTER);
         title.setTextColor(Color.WHITE);
         title.setPadding(0, iconSize / 5, 0, iconSize / 6);
         status.addView(title);
@@ -128,7 +129,7 @@ public final class MainActivity extends Activity {
         retry.setBackgroundColor(Color.rgb(255, 192, 59));
         retry.setTextColor(Color.rgb(14, 25, 40));
         retry.setOnClickListener(v -> launch());
-        status.addView(retry);
+        status.addView(retry, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         root.addView(status);
         setContentView(root);
         message.setText("正在加载本地资源…");
