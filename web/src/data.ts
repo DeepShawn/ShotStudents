@@ -1,10 +1,12 @@
 export const patrolMode = 4
+export const expeditionMode = 5
 export const modes = [
   { name: '经典生存', icon: 'layers', text: '击破五波敌机与泰坦。' },
   { name: '限时突袭', icon: 'timer', text: '在 90 秒内击破 25 架敌机。' },
   { name: '泰坦决战', icon: 'titan', text: '躲开弹幕，击破泰坦。' },
   { name: '无尽狂潮', icon: 'infinity', text: '敌群持续增强，每五波出现泰坦。' },
-  { name: '据点巡防', icon: 'flag', text: '依次前往四座外围据点，在光圈内累计驻守 4 秒。' }
+  { name: '据点巡防', icon: 'flag', text: '依次驻守四个据点，每处 4 秒。' },
+  { name: '星核远征', icon: 'core', text: '穿越星门，集齐四枚星核并返回中央广场。' }
 ]
 export const difficulties = [
   { name: '休闲', damage: 0.55, speed: 0.75, reward: 0.8 },

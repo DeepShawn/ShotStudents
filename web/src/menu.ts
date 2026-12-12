@@ -6,6 +6,7 @@ import {
   maps,
   medals,
   modes,
+  expeditionMode,
   patrolMode,
   perks,
   purchase,
@@ -64,7 +65,7 @@ export class Menu {
       (native || !document.querySelector('meta[name=apk]')
         ? ''
         : `<a href="./astro.apk" download="AstroShooter.apk">${icon('android')}安卓下载</a>`) +
-      '<b>V1.1.0</b>'
+      '<b>V1.2.0</b>'
     el('embers').innerHTML = Array.from(
       { length: 34 },
       () =>
@@ -118,7 +119,7 @@ export class Menu {
   private mission() {
     const p = this.p
     return `<div class="mission-options"><section><h3>对战模式</h3><div class="grid two">${modes.map((m, i) => select('mode', i, p.mode === i, icon(m.icon) + `<span>${m.name}<small>${m.text}</small></span>`)).join('')}</div>
-      </section><section><h3>战场<small>${deckSize} × ${deckSize} m　·　5 个区域</small></h3><div class="grid three maps">${maps.map((m, i) => select('map', i, p.map === i, `<img src="./card-${i}.webp" alt=""><span style="color:${m.color}">${m.code}</span><b>${m.name}</b>`)).join('')}</div>
+      </section><section><h3>战场<small>${deckSize} × ${deckSize} m　·　9 个区域</small></h3><div class="grid three maps">${maps.map((m, i) => select('map', i, p.map === i, `<img src="./card-${i}.webp" alt=""><span style="color:${m.color}">${m.code}</span><b>${m.name}</b>`)).join('')}</div>
       <h3>难度</h3><div class="grid three">${difficulties.map((d, i) => select('difficulty', i, p.difficulty === i, `${d.name} <em>×${d.reward.toFixed(1)}</em>`)).join('')}</div>
       <div class="bottom"><small>难度倍率影响得分与奖励</small>${button('back', '确认配置', true)}</div></section></div>`
   }
@@ -188,7 +189,7 @@ export class Menu {
   }
   private help() {
     return `<h3>任务简报</h3><p>${modes[this.p.mode].text} 雷达红点代表敌机，躲开敌方光弹，靠近绿色十字恢复装甲，金色能量可短时强化火力。连续击破提升分数。</p>
-    <h3>战场导航</h3><p>${mobile ? '点击左上角雷达' : '按 M'}暂停并打开全图。普通模式可以标记目的地，据点巡防会自动指引下一处据点。踏上青色双箭头弹射台，空中移动控制落点。普通跳跃也能登上低矮货箱。东西两侧修复装甲，南北两侧强化火力，拾取后 30 秒补充。</p>
+    <h3>战场导航</h3><p>${mobile ? '点击左上角雷达' : '按 M'}暂停并打开全图。普通模式可以标记目的地，据点巡防和星核远征自动导航。金线指示路线，紫色虚线连接双向星门。步行进入星门，离开光圈后可反向穿越。</p><h3>星核远征</h3><p>探索四角，按任意顺序收集四枚星核，回到中央广场。每枚星核恢复 40 点装甲并刷新技能。</p><h3>战场设施</h3><p>踏上青色双箭头弹射台，空中移动控制落点。普通跳跃也能登上低矮货箱。东西两侧修复装甲，南北两侧强化火力，拾取后 30 秒补充。</p>
     <h3>${mobile ? '触屏操作' : '键鼠操作'}</h3>
     <div class="grid two">${(mobile
       ? [
@@ -224,7 +225,11 @@ export class Menu {
       <div class="stats">${[
         ['击破', s.kills],
         ['最高连击', s.bestCombo],
-        this.p.mode === patrolMode ? ['据点', s.captured + ' / 4'] : ['波次', s.wave],
+        this.p.mode === expeditionMode
+          ? ['星核', s.captured + ' / 4']
+          : this.p.mode === patrolMode
+            ? ['据点', s.captured + ' / 4']
+            : ['波次', s.wave],
         ['用时', Math.floor(s.time) + 's']
       ]
         .map(([k, v]) => `<span>${k}<b>${v}</b></span>`)

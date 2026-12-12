@@ -2,6 +2,7 @@ import {
   abilities,
   arsenal,
   patrolMode,
+  expeditionMode,
   clamp,
   difficulties,
   type Profile,
@@ -17,6 +18,11 @@ import {
   along,
   layout,
   limit,
+  gates,
+  gateRadius,
+  frontiers,
+  type Location,
+  sector,
   pads,
   padRadius,
   stations,
@@ -28,6 +34,9 @@ import {
   move
 } from './space.ts'
 
+import { Navigator, gap, type Step } from './route.ts'
+
+const plaza = { x: 0, z: 0 }
 export type DroneKind = 'scout' | 'hunter' | 'guard' | 'titan'
 export const drones = {
   scout: { hp: 60, r: 0.82, speed: 2.65, rate: 2.65, power: 9, color: '#ff5438', height: 1.8 },
@@ -109,7 +118,15 @@ export class Match {
   private refillIn = stations.map(() => 0)
   time = 0
   wave = 1
-  waypoint?: { x: number; z: number }
+  waypoint?: Location
+  collected = new Set<number>()
+  warp = 0
+  private lockedGate?: Location
+  private navigator?: Navigator
+  private routeTarget?: Location
+  private anchor: Location = { x: 0, z: 0 }
+  route: Step[] = []
+  private routeTimer = 0
   captured = 0
   progress = 0
   kills = 0
@@ -133,14 +150,51 @@ export class Match {
     this.health = this.maxHealth = 100 + 15 * profile.perks[0]
     this.weapon = profile.weapon
     stations.forEach((_, i) => this.supply(i))
-    if (this.objective) {
+    if (this.objective || this.expedition) {
       this.spawn('scout', 0, 1, true)
       this.spawn('scout', 2, -9, true)
       this.spawnIn = 3
     } else this.beginWave()
+    this.navigate(0)
   }
-  get destination() {
+  get expedition() {
+    return this.profile.mode === expeditionMode
+  }
+  get destination(): Location | undefined {
+    if (this.expedition) return frontiers.find((_, i) => !this.collected.has(i)) ?? plaza
     return this.objective ?? this.waypoint
+  }
+  get goalName() {
+    if (this.expedition) return frontiers.find((_, i) => !this.collected.has(i))?.name ?? '中央广场'
+    return this.objective ? districts[this.captured] : '标记点'
+  }
+  get routeLength() {
+    let d = 0
+    for (let i = 0; i < this.route.length; i++)
+      if (!this.route[i].warp) d += gap(i ? this.route[i - 1] : this.p, this.route[i])
+    return d
+  }
+  navigate(dt: number) {
+    const goal = this.destination
+    if (!goal) {
+      this.routeTarget = undefined
+      this.route.length = 0
+      return
+    }
+    this.routeTimer -= dt
+    if (
+      this.routeTarget !== goal ||
+      !this.route.length ||
+      (this.routeTimer <= 0 && gap(this.p, this.anchor) > 4)
+    ) {
+      this.navigator ??= new Navigator(this.walls)
+      this.route = this.navigator.path(this.p, goal)
+      this.routeTarget = goal
+      this.anchor = { x: this.p.x, z: this.p.z }
+      this.routeTimer = 0.36
+    }
+    while (this.route.length > 1 && !this.route[1].warp && gap(this.p, this.route[0]) < 0.68)
+      this.route.shift()
   }
   get objective() {
     return this.profile.mode === patrolMode ? stations[this.captured] : undefined
@@ -165,7 +219,7 @@ export class Match {
       kills: this.kills,
       bosses: this.bosses,
       wave: this.wave,
-      captured: this.captured,
+      captured: this.expedition ? this.collected.size : this.captured,
       score: this.score,
       time: this.time,
       bestCombo: this.bestCombo
@@ -403,7 +457,7 @@ export class Match {
     if (this.profile.mode === 2 && titan) this.result = 'clear'
   }
   private take(power: number, from: Point) {
-    if (this.shield > 0 || this.dash > 0 || this.hurt > 0.1) return
+    if (this.warp > 0 || this.shield > 0 || this.dash > 0 || this.hurt > 0.1) return
     this.hurt = 0.42
     this.health = Math.max(0, this.health - Math.round(power * this.difficulty.damage))
     this.emit({ type: 'hurt', from: { ...from } })
@@ -483,6 +537,34 @@ export class Match {
       } else Object.assign(o, next)
     }
   }
+  private travel() {
+    if (this.lockedGate && gap(this.p, this.lockedGate) > gateRadius + 0.5) this.lockedGate = undefined
+    if (this.lockedGate) return
+    for (const { inner, outer } of gates) {
+      const dest =
+        gap(this.p, inner) < gateRadius ? outer : gap(this.p, outer) < gateRadius ? inner : undefined
+      if (!dest) continue
+      this.lockedGate = dest
+      this.warp = 0.42
+      this.dash = 0
+      this.p.x = dest.x
+      this.p.z = dest.z
+      this.routeTarget = undefined
+      this.sound('warp')
+      this.info('星门跃迁  ·  ' + sector(dest.x, dest.z))
+      this.emit({ type: 'sparks', p: pos(dest.x, 0.9, dest.z), color: '#c684ff', amount: 12 })
+      // Keep the active encounter nearby without resetting enemy health or wave counts.
+      for (const e of this.enemies) {
+        if (dist(e, this.p) < 37) continue
+        const point = this.spawnPoint(e.kind)
+        if (point) {
+          Object.assign(e, point)
+          e.fire = Math.max(1.5, e.fire)
+        }
+      }
+      break
+    }
+  }
   private updatePlayer(dt: number) {
     const { x, z, zoom, fire } = this.input
     const norm = Math.max(1, Math.hypot(x, z)),
@@ -521,8 +603,10 @@ export class Match {
       this.waypoint = undefined
       this.info('已抵达标记点')
     }
+    if (!this.velocity && !floor) this.travel()
     this.zoom += (Number(zoom) - this.zoom) * Math.min(1, dt * 15)
     for (const k of [
+      'warp',
       'dash',
       'hurt',
       'shield',
@@ -573,6 +657,27 @@ export class Match {
       if (fire || target) this.fire(target)
     }
   }
+  private explore(dt: number) {
+    if (this.collected.size === frontiers.length) {
+      if (gap(this.p, plaza) < 4 && this.p.y < 3.6) {
+        this.score += 600
+        this.result = 'clear'
+        return
+      }
+    } else {
+      for (const [i, core] of frontiers.entries()) {
+        if (this.collected.has(i) || gap(this.p, core) > 2.65 || this.p.y > 4) continue
+        this.collected.add(i)
+        this.score += 400
+        this.health = Math.min(this.maxHealth, this.health + 40)
+        this.skillCD.fill(0)
+        this.sound('core')
+        this.info(this.collected.size === 4 ? '星核集齐  ·  返回中央广场' : '获得星核  ·  技能已充能')
+        this.emit({ type: 'sparks', p: pos(core.x, 1.3, core.z), color: core.color, amount: 42 })
+      }
+    }
+    this.reinforce(dt, this.collected.size)
+  }
   private patrol(dt: number) {
     if (this.defending) {
       this.progress += dt / 4
@@ -589,16 +694,19 @@ export class Match {
         }
       }
     }
+    this.reinforce(dt, this.captured)
+  }
+  private reinforce(dt: number, stage: number) {
     this.spawnIn -= dt
-    if (this.spawnIn <= 0 && this.enemies.length < 3 + this.captured) {
+    if (this.spawnIn <= 0 && this.enemies.length < 3 + stage) {
       const roll = this.rng()
       this.spawn(
-        roll < 0.25 ? 'hunter' : this.captured > 0 && roll > 0.8 ? 'guard' : 'scout',
+        roll < 0.25 ? 'hunter' : stage > 0 && roll > 0.8 ? 'guard' : 'scout',
         undefined,
         undefined,
         true
       )
-      this.spawnIn = 3.4 - this.captured * 0.35
+      this.spawnIn = 3.4 - stage * 0.35
     }
   }
   private step(dt: number) {
@@ -613,6 +721,7 @@ export class Match {
     this.updateEnemies(dt)
     if (this.result) return
     if (mode === patrolMode) return this.patrol(dt)
+    if (this.expedition) return this.explore(dt)
     if (this.rest > 0) {
       this.rest -= dt
       if (this.rest <= 0) {
@@ -646,11 +755,13 @@ export class Match {
     }
   }
   advance(dt: number) {
+    const elapsed = dt
     // Bound each movement step so dashes and projectiles cannot tunnel through walls.
     while (dt > 1e-8 && !this.result) {
       const step = Math.min(1 / 90, dt)
       this.step(step)
       dt -= step
     }
+    this.navigate(elapsed)
   }
 }

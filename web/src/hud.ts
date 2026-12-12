@@ -1,6 +1,6 @@
 import { Vector3, type PerspectiveCamera } from 'three'
 import { type Match, type Effect, drones } from './match.ts'
-import { type Point, dist, toward, wallDistance, limit, pads, districts, sector } from './space.ts'
+import { type Point, dist, toward, wallDistance, limit, pads, gates, frontiers, sector } from './space.ts'
 import { format, modes } from './data.ts'
 import { mobile, el } from './menu.ts'
 
@@ -32,13 +32,18 @@ export class Hud {
     this.info(
       modes[game.profile.mode].name +
         '  /  ' +
-        ['第 1 波', '90 秒内击破 25 架敌机', '泰坦来袭', '第 1 波', '在光圈内累计驻守 4 秒'][
-          game.profile.mode
-        ]
+        [
+          '第 1 波',
+          '90 秒内击破 25 架敌机',
+          '泰坦来袭',
+          '第 1 波',
+          '在光圈内累计驻守 4 秒',
+          '收集四枚星核，返回广场'
+        ][game.profile.mode]
     )
   }
   resize() {
-    const ratio = Math.min(devicePixelRatio, 2)
+    const ratio = Math.min(devicePixelRatio, mobile ? 1.6 : 2)
     this.w = innerWidth
     this.h = innerHeight
     this.scale = Math.min(1.42, Math.max(0.68, Math.min(this.w / 1230, this.h / 675)))
@@ -123,7 +128,8 @@ export class Hud {
     c.lineWidth = 1.5
     c.rotate(-g.yaw)
     const s = r / 27
-    for (const wall of g.walls)
+    for (const wall of g.walls) {
+      if (Math.abs(wall.x - g.p.x) > 33 || Math.abs(wall.z - g.p.z) > 33) continue
       this.rect(
         (wall.x - g.p.x - wall.w / 2) * s,
         (wall.z - g.p.z - wall.d / 2) * s,
@@ -131,8 +137,27 @@ export class Hud {
         wall.d * s,
         '#b6d5ed54'
       )
+    }
     c.strokeStyle = '#8cc2db70'
     c.strokeRect((-limit - g.p.x) * s, (-limit - g.p.z) * s, 2 * limit * s, 2 * limit * s)
+    c.beginPath()
+    c.moveTo(0, 0)
+    for (const p of g.route) {
+      if (p.warp) break
+      c.lineTo((p.x - g.p.x) * s, (p.z - g.p.z) * s)
+    }
+    c.strokeStyle = accent
+    c.stroke()
+    for (const gate of gates) {
+      for (const p of [gate.inner, gate.outer]) {
+        if (Math.abs(p.x - g.p.x) > 30 || Math.abs(p.z - g.p.z) > 30) continue
+        this.circle((p.x - g.p.x) * s, (p.z - g.p.z) * s, 5.2, '#ec93ff')
+      }
+    }
+    if (g.expedition)
+      for (const [i, p] of frontiers.entries()) {
+        if (!g.collected.has(i)) this.circle((p.x - g.p.x) * s, (p.z - g.p.z) * s, 4.8, accent, true)
+      }
     for (const p of pads) {
       const u = (p.x - g.p.x) * s,
         v = (p.z - g.p.z) * s
@@ -151,7 +176,7 @@ export class Hud {
       const factor = Math.min(s, (r - 5) / (Math.hypot(dx, dz) || 1))
       this.circle(dx * factor, dz * factor, e.kind === 'titan' ? 6 : 3.5, red, true)
     }
-    const dest = g.destination
+    const dest = g.route[0] ?? g.destination
     if (dest) {
       const dx = dest.x - g.p.x,
         dz = dest.z - g.p.z
@@ -211,20 +236,26 @@ export class Hud {
     this.radar(left + radius, top + radius, radius)
     const rx = compact ? W / 2 : left + radius * 2 + 20
     const align = compact ? 'center' : 'left'
-    const goal = g.objective
-      ? '据点  ' + g.captured + ' / 4'
-      : mode === 2
-        ? '泰坦决战'
+    const goal = g.expedition
+      ? '星核  ' + g.collected.size + ' / 4'
+      : g.objective
+        ? '据点  ' + g.captured + ' / 4'
+        : mode === 2
+          ? '泰坦决战'
+          : mode === 1
+            ? '限时突袭'
+            : g.rest > 0
+              ? '下一波  ' + Math.ceil(g.rest) + ' s'
+              : '第 ' + g.wave + ' 波' + (mode === 0 ? '  /  5' : '')
+    const remain = g.expedition
+      ? g.collected.size === 4
+        ? '返回中央广场'
+        : '寻找星核'
+      : g.objective
+        ? '驻守进度  ' + Math.floor(g.progress * 100) + '%'
         : mode === 1
-          ? '限时突袭'
-          : g.rest > 0
-            ? '下一波  ' + Math.ceil(g.rest) + ' s'
-            : '第 ' + g.wave + ' 波' + (mode === 0 ? '  /  5' : '')
-    const remain = g.objective
-      ? '驻守进度  ' + Math.floor(g.progress * 100) + '%'
-      : mode === 1
-        ? Math.ceil(90 - g.time) + 's  ·  ' + g.kills + ' / 25'
-        : '剩余敌机  ' + g.remaining
+          ? Math.ceil(90 - g.time) + 's  ·  ' + g.kills + ' / 25'
+          : '剩余敌机  ' + g.remaining
     this.text(goal, rx, top + 19, 22, '#fff', align)
     this.text(remain, rx, top + 48, 16, light, align)
     const zone = sector(g.p.x, g.p.z)
@@ -249,7 +280,7 @@ export class Hud {
     }
     if (g.destination) {
       const y = compact ? top + 112 : boss ? top + 58 : top + 24
-      this.guide(W / 2, y, g.destination)
+      this.guide(W / 2, y, g.route[0] ?? g.destination)
     }
     if (this.timer > 0) {
       c.globalAlpha = Math.min(1, this.timer * 2)
@@ -289,13 +320,13 @@ export class Hud {
       c = this.c
     const dx = destination.x - g.p.x,
       dz = destination.z - g.p.z
-    const title = g.objective ? districts[g.captured] : '标记点'
+    const title = g.route[1]?.warp ? '进入星门' : g.goalName
     const progress = g.defending
     c.save()
     c.translate(x, y)
     this.rect(-108, -20, 216, 40, bg)
     this.rect(-108, -20, 3, 40, accent)
-    const distance = Math.ceil(Math.hypot(dx, dz))
+    const distance = Math.ceil(g.route[1]?.warp ? Math.hypot(dx, dz) : g.routeLength)
     this.text(
       title + (progress ? '  ·  驻守中' : '  ·  ' + distance + ' m'),
       15,
@@ -399,18 +430,23 @@ export class Hud {
     c.clearRect(0, 0, this.w, this.h)
     this.timer -= dt
     const tint =
-      g.hurt > 0
-        ? '#ff1327'
-        : g.shield > 0
-          ? '#00ddff'
-          : g.slow > 0
-            ? '#7146ff'
-            : g.dash > 0
-              ? '#a8f6ff'
-              : '#030b20'
+      g.warp > 0
+        ? '#c95eff'
+        : g.hurt > 0
+          ? '#ff1327'
+          : g.shield > 0
+            ? '#00ddff'
+            : g.slow > 0
+              ? '#7146ff'
+              : g.dash > 0
+                ? '#a8f6ff'
+                : '#030b20'
     const vignette = c.createRadialGradient(x, y, 0, x, y, Math.hypot(x, y))
     vignette.addColorStop(0.37, tint + '00')
-    vignette.addColorStop(1, tint + (g.hurt > 0 ? 'b5' : g.slow || g.shield ? '82' : '52'))
+    vignette.addColorStop(
+      1,
+      tint + (g.warp > 0 ? 'ed' : g.hurt > 0 ? 'b5' : g.slow || g.shield ? '82' : '52')
+    )
     c.fillStyle = vignette
     c.fillRect(0, 0, this.w, this.h)
     if (g.hurt > 0) {

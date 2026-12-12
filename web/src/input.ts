@@ -19,6 +19,7 @@ export class Controls {
   private justShot = false
   private lockTime = 0
   private wasLocked = false
+  private skills: { button: HTMLButtonElement; label: HTMLSpanElement }[] = []
   private callbacks: Actions
   constructor(callbacks: Actions) {
     this.callbacks = callbacks
@@ -39,6 +40,7 @@ export class Controls {
     el('pause').onclick = callbacks.pause
     el('radar').onclick = callbacks.toggleMap
     controls.querySelectorAll<HTMLButtonElement>('[data-skill]').forEach((b, i) => {
+      this.skills.push({ button: b, label: b.querySelector('span')! })
       b.onpointerdown = e => {
         e.preventDefault()
         this.game?.skill(i)
@@ -214,22 +216,18 @@ export class Controls {
     )
     game.input.x = this.stick.x + key('KeyD') - key('KeyA')
     game.input.z = this.stick.z + key('KeyW') - key('KeyS')
-    game.input.fire =
-      this.justShot ||
-      this.drag ||
-      this.keys.has('KeyF') ||
-      [...this.touches.values()].some(t => t.kind === 'blast')
+    game.input.fire = this.justShot || this.drag || this.keys.has('KeyF')
+    for (const t of this.touches.values()) if (t.kind === 'blast') game.input.fire = true
     game.input.zoom = this.zoom
     this.justShot = false
-    const active = [game.dash, game.shield, game.slow]
-    el('skills')
-      .querySelectorAll('button')
-      .forEach((b, i) => {
-        const time = game.skillCD[i]
-        const text = time > 0 && !active[i] ? String(Math.ceil(time)) : ''
-        const value = b.querySelector('span')!
-        if (value.textContent !== text) value.textContent = text
-        b.className = active[i] ? 'active' : time > 0 ? 'cool' : ''
-      })
+    for (let i = 0; i < this.skills.length; i++) {
+      const { button, label } = this.skills[i],
+        time = game.skillCD[i]
+      const active = i === 0 ? game.dash : i === 1 ? game.shield : game.slow
+      const text = time > 0 && !active ? String(Math.ceil(time)) : ''
+      const state = active ? 'active' : time > 0 ? 'cool' : ''
+      if (label.textContent !== text) label.textContent = text
+      if (button.className !== state) button.className = state
+    }
   }
 }

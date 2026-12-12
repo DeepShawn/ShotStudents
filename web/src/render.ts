@@ -7,6 +7,10 @@ import { disposeGraph, glowTexture, lights } from './geometry.ts'
 import { clamp } from './data.ts'
 import { type Point, coverHeight, captureRadius } from './space.ts'
 
+const touch =
+  navigator.maxTouchPoints > 0 ||
+  matchMedia('(pointer:coarse)').matches ||
+  location.hostname === 'appassets.androidplatform.net'
 const vec = (p: Point) => new T.Vector3(p.x, p.y, p.z)
 const up = new T.Vector3(0, 1, 0)
 const glow = glowTexture(),
@@ -100,6 +104,7 @@ class Particles {
   private velocity = new Float32Array(Particles.count * 3)
   private life = new Float32Array(Particles.count)
   private index = 0
+  private ttl = 0
   private geo = new T.BufferGeometry()
   points: T.Points
   constructor() {
@@ -119,6 +124,7 @@ class Particles {
     this.points.frustumCulled = false
   }
   burst(p: Point, c: string, n: number) {
+    this.ttl = 0.59
     const color = new T.Color(c)
     for (let i = 0; i < n; i++) {
       const id = this.index++ % Particles.count,
@@ -132,6 +138,9 @@ class Particles {
     this.geo.attributes.color.needsUpdate = true
   }
   move(dt: number) {
+    this.points.visible = this.ttl > 0
+    if (!this.points.visible) return
+    this.ttl -= dt
     for (let id = 0; id < Particles.count; id++) {
       if (this.life[id] <= 0) continue
       this.life[id] -= dt
@@ -143,10 +152,67 @@ class Particles {
     this.geo.attributes.position.needsUpdate = true
   }
 }
-type Actor = Drone | Drop | Orb
+// Billboard all energy orbs together. Only live positions and colors cross the CPU/GPU boundary.
+class OrbBatch {
+  private capacity = 0
+  private positions!: T.BufferAttribute
+  private colors!: T.BufferAttribute
+  private color = new T.Color()
+  private geometry = new T.BufferGeometry()
+  readonly mesh = new T.Points(
+    this.geometry,
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      vertexColors: true,
+      blending: T.AdditiveBlending,
+      uniforms: { height: { value: 1 } },
+      vertexShader: `uniform float height;
+   varying vec3 tint;
+   void main(){
+     tint=color;
+     gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+     gl_PointSize=clamp(.76*height*projectionMatrix[1][1]/gl_Position.w,3.,128.);
+   }`,
+      fragmentShader: `varying vec3 tint;
+   void main(){
+     float r=length(gl_PointCoord-.5)*2.;
+     float halo=max(0.,1.-r);
+     float core=1.-smoothstep(.13,.23,r);
+     gl_FragColor=vec4(mix(tint,vec3(1.,.88,.5),core),min(1.,halo*halo+core));
+     #include <colorspace_fragment>
+   }`
+    })
+  )
+  constructor() {
+    this.mesh.frustumCulled = false
+  }
+  update(orbs: Orb[], height: number) {
+    this.mesh.visible = orbs.length > 0
+    if (!this.mesh.visible) return
+    if (orbs.length > this.capacity) {
+      this.geometry.dispose()
+      this.capacity = Math.max(64, orbs.length * 2)
+      const buffer = () =>
+        new T.BufferAttribute(new Float32Array(this.capacity * 3), 3).setUsage(T.DynamicDrawUsage)
+      this.geometry.setAttribute('position', (this.positions = buffer()))
+      this.geometry.setAttribute('color', (this.colors = buffer()))
+    }
+    for (let i = 0; i < orbs.length; i++) {
+      const orb = orbs[i]
+      this.positions.setXYZ(i, orb.x, orb.y, orb.z)
+      this.color.set(orb.color)
+      this.colors.setXYZ(i, this.color.r, this.color.g, this.color.b)
+    }
+    this.positions.needsUpdate = this.colors.needsUpdate = true
+    this.geometry.setDrawRange(0, orbs.length)
+    this.mesh.material.uniforms.height.value = height
+  }
+}
+type Actor = Drone | Drop
 type Model = { body: T.Group; ground?: T.Mesh; eye?: T.Sprite }
 export class View {
-  camera = new T.PerspectiveCamera(70, 1, 0.045, 180)
+  camera = new T.PerspectiveCamera(70, 1, 0.045, 320)
   private field = new T.Scene()
   private foreground = new T.Scene()
   private shuttle = flyby()
@@ -162,6 +228,10 @@ export class View {
   private game: Match
   private renderer: T.WebGLRenderer
   private renderScale = 1
+  private scenery: ReturnType<typeof arena>
+  private orbs = new OrbBatch()
+  private active = new Set<Actor>()
+  private fastSamples = 0
   private sampleTime = 0
   private frames = 0
   constructor(game: Match, renderer: T.WebGLRenderer) {
@@ -169,8 +239,9 @@ export class View {
     this.renderer = renderer
     this.background = sky(panorama, game.profile.map)
     this.field.add(this.background, this.particles.points, this.shuttle)
-    arena(this.field, game.walls, game.profile.map)
-    if (game.objective) {
+    this.field.add(this.orbs.mesh)
+    this.scenery = arena(this.field, game.walls, game.profile.map)
+    if (game.objective || game.expedition) {
       this.objective = objectiveRing()
       this.field.add(this.objective)
     }
@@ -182,23 +253,24 @@ export class View {
     const w = window.innerWidth,
       h = window.innerHeight,
       quality = this.game.profile.quality
-    const max = [760000, 1520000, 3100000][quality]
+    const max = (touch ? [530000, 960000, 2200000] : [760000, 1520000, 3100000])[quality]
     const factor = Math.min(window.devicePixelRatio * [0.72, 1, 1.35][quality], Math.sqrt(max / w / h))
-    this.renderer.setPixelRatio(factor * (quality === 1 ? this.renderScale : 1))
-    this.renderer.setSize(w, h, false)
+    this.renderer.setDrawingBufferSize(w, h, factor * (quality === 1 ? this.renderScale : 1))
     this.camera.aspect = this.eye.aspect = w / h
     this.eye.updateProjectionMatrix()
   }
-  // Only the balanced preset adapts. Leave text, controls and the radar at native resolution.
+  // Only the balanced preset adapts. The HUD and controls stay at a separate, stable resolution.
   private adjustResolution(dt: number) {
     if (this.game.profile.quality !== 1 || !dt) return
     this.frames++
     this.sampleTime += dt
-    if (this.sampleTime < 2.5) return
+    if (this.sampleTime < (touch ? 1.25 : 2.5)) return
     const fps = this.frames / this.sampleTime
     this.frames = this.sampleTime = 0
-    const change = fps < 32 ? -0.14 : fps > 54 ? 0.07 : 0
-    const next = clamp(this.renderScale + change, 0.72, 1)
+    this.fastSamples = fps > 56 ? this.fastSamples + 1 : 0
+    const change = fps < 32 ? -0.15 : touch && fps < 45 ? -0.08 : this.fastSamples >= 3 ? 0.055 : 0
+    if (change) this.fastSamples = 0
+    const next = clamp(this.renderScale + change, touch ? 0.64 : 0.72, 1)
     if (Math.abs(this.renderScale - next) > 0.01) {
       this.renderScale = next
       this.resize()
@@ -236,7 +308,11 @@ export class View {
   }
   private syncActors() {
     const game = this.game
-    const active = new Set<Actor>([...game.enemies, ...game.projectiles, ...game.drops])
+    const active = this.active
+    active.clear()
+    for (const item of game.enemies) active.add(item)
+    for (const item of game.drops) active.add(item)
+    this.orbs.update(game.projectiles, this.renderer.domElement.height)
     for (const [thing, obj] of this.actors)
       if (!active.has(thing)) {
         this.field.remove(obj.body)
@@ -256,22 +332,6 @@ export class View {
           eye.position.set(0, 0, 0.93)
           body.add(eye)
           model = { body, ground: shadow(), eye }
-        } else if ('power' in obj) {
-          const body = instance('orb' + obj.color, () => {
-            const group = new T.Group()
-            const core = new T.Mesh(
-              new T.SphereGeometry(0.158, 10, 8),
-              new T.MeshBasicMaterial({ color: '#ffeac0' })
-            )
-            group.add(
-              core,
-              flare(obj.color, 1.52),
-              rod(new T.Vector3(), new T.Vector3(0, 0, -0.85), 0.055, obj.color)
-            )
-            return group
-          })
-          body.lookAt(obj.v.x, obj.v.y, obj.v.z)
-          model = { body }
         } else model = { body: instance(obj.kind, () => drop(obj.kind === 'health')), ground: shadow() }
         this.actors.set(obj, model)
         this.field.add(model.body)
@@ -289,7 +349,7 @@ export class View {
         body.lookAt(this.camera.position)
         body.rotateZ(Math.sin(obj.age * 2 + obj.phase) * 0.102)
         eye!.scale.setScalar(obj.flash > 0 ? 3.1 : obj.fire < 0.35 ? 2.4 : 1.25)
-      } else if (!('power' in obj)) {
+      } else {
         body.rotation.y = game.time * 1.5
         body.position.y += Math.sin(game.time * 3) * 0.137
         body.visible = obj.life > 3 || Math.sin(obj.life * 14) > 0
@@ -320,11 +380,12 @@ export class View {
     this.shuttle.position.set(((game.time * 8 + 42) % 124) - 62, 17 + Math.sin(game.time * 0.37), -36)
     this.shuttle.rotation.z = 0.07 * Math.cos(game.time)
     if (this.objective) {
-      const dest = game.objective
+      const dest = game.expedition ? game.destination : game.objective
       this.objective.visible = !!dest
       if (dest) this.objective.position.set(dest.x, 0.055, dest.z)
       this.objective.scale.y = 1 + 0.14 * Math.sin(game.time * 3.6)
     }
+    this.scenery.update(game)
     this.syncActors()
     this.particles.move(dt)
     for (let i = this.flashes.length - 1; i >= 0; i--) {
@@ -366,10 +427,18 @@ export class View {
     for (const { body } of this.actors.values()) this.field.remove(body)
     for (const { mesh } of this.flashes) this.field.remove(mesh)
     disposeGraph([this.field])
+    this.field.traverse(o => {
+      if (o instanceof T.InstancedMesh) o.dispose()
+    })
     this.actors.clear()
     this.renderer.renderLists.dispose()
   }
 }
 export function createRenderer(canvas: HTMLCanvasElement) {
-  return new T.WebGLRenderer({ canvas, alpha: false, antialias: true, powerPreference: 'high-performance' })
+  return new T.WebGLRenderer({
+    canvas,
+    alpha: false,
+    antialias: !touch,
+    powerPreference: 'high-performance'
+  })
 }

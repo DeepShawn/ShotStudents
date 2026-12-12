@@ -1190,7 +1190,6 @@ input {
   }
 }
 .mission [data-go='mode']:last-child {
-  grid-column: 1/-1;
   border-left: 3px solid var(--cyan);
 }
 .mission [data-go='mode']:last-child:not(.selected) svg {

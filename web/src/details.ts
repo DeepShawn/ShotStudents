@@ -1,72 +1,11 @@
 import * as T from 'three'
-import { maps } from './data.ts'
 import { Parts, glowTexture, paint } from './geometry.ts'
-import { type Cover, districts, pads, limit } from './space.ts'
+import { districts, pads, limit } from './space.ts'
 
-export function signage(scene: T.Scene, walls: Cover[], map: number) {
-  const theme = maps[map]
-  const sign = paint(384, 384, c => {
-    c.fillStyle = '#dceafa'
-    c.textAlign = 'center'
-    c.font = '900 italic 161px Arial'
-    c.fillText(theme.code, 192, 149, 376)
-    c.fillStyle = '#a9c9de'
-    c.font = 'bold 35px Arial'
-    c.fillText(['O R B I T A L', 'S O L A R', 'A U R O R A'][map], 192, 202)
-    for (let i = 0; i < 15; i++) c.fillRect(10 + 25 * i, 235, i % 2 ? 5 : 14, 27)
-    c.fillStyle = theme.trim
-    for (let i = 0; i < 9; i++) {
-      c.beginPath()
-      c.moveTo(i * 44 + 26, 306)
-      c.lineTo(i * 44 + 45, 306)
-      c.lineTo(i * 44 + 18, 372)
-      c.lineTo(i * 44 - 1, 372)
-      c.fill()
-    }
-  })
-  const material = new T.MeshBasicMaterial({
-    map: sign,
-    transparent: true,
-    depthWrite: false,
-    opacity: 0.93
-  })
+export function signage(scene: T.Scene, map: number) {
   const base = new T.PlaneGeometry(1, 1)
-  for (const b of walls)
-    if (!b.style && b.h > 3) {
-      for (const axis of [0, 1])
-        for (const s of [-1, 1]) {
-          const label = new T.Mesh(base, material)
-          const d = axis ? b.w : b.d
-          const width = axis ? b.d : b.w
-          const size = Math.min(1.14, width * 0.34, b.h * 0.22)
-          label.scale.set(size, size, 1)
-          label.rotation.y = axis ? (s * Math.PI) / 2 : s === 1 ? 0 : Math.PI
-          label.position.set(
-            b.x + (axis ? s * (d / 2 + 0.065) : 0),
-            b.h * 0.685,
-            b.z + (axis ? 0 : s * (d / 2 + 0.065))
-          )
-          scene.add(label)
-        }
-    }
   const glowMap = glowTexture()
-  const g = new T.SpriteMaterial({
-    map: glowMap,
-    color: theme.color,
-    transparent: true,
-    blending: T.AdditiveBlending,
-    depthWrite: false,
-    opacity: 0.73
-  })
-  for (const wall of walls) {
-    if (wall.style) continue
-    for (const s of [-1, 1]) {
-      const halo = new T.Sprite(g)
-      halo.position.set(wall.x, wall.h * 0.46, wall.z + s * (wall.d * 0.5 + 0.12))
-      halo.scale.set(1.57, 0.76, 1)
-      scene.add(halo)
-    }
-  }
+  const arrows: T.Sprite[] = []
   const arrow = new T.SpriteMaterial({
     map: paint(128, 128, c => {
       c.strokeStyle = '#a9ffff'
@@ -89,6 +28,7 @@ export function signage(scene: T.Scene, walls: Cover[], map: number) {
     const sign = new T.Sprite(arrow)
     sign.scale.setScalar(1.06)
     sign.position.set(p.x, 0.8, p.z)
+    arrows.push(sign)
     scene.add(sign)
   }
   for (const [i, name] of districts.entries()) {
@@ -129,12 +69,13 @@ export function signage(scene: T.Scene, walls: Cover[], map: number) {
       fog: false
     })
   )
-  sun.position.set(-33, 3, -79)
+  sun.position.set(-55, 6, -132)
   sun.scale.set(51, 51, 1)
   scene.add(sun)
   const haze = sun.clone()
   haze.scale.set(102, 19, 1)
   scene.add(haze)
+  return arrows
 }
 
 export function flyby() {

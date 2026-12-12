@@ -70,7 +70,7 @@ try {
   await page.waitForFunction(() =>
     [...document.querySelectorAll('.maps img')].every(i => i.naturalWidth > 0)
   )
-  await page.tap('[data-go="mode"][data-i="4"]')
+  await page.tap('[data-go="mode"][data-i="5"]')
   await page.tap('[data-go="back"]')
   await page.tap('#start')
   await page.waitForSelector('#blast')
@@ -78,7 +78,7 @@ try {
   await page.screenshot({ path: 'build/shots/offline.png' })
   await page.tap('#radar')
   await page.waitForSelector('#chart')
-  assert.match(await page.innerText('.destination'), /北部船坞/)
+  assert.match(await page.innerText('.destination'), /星樱庭院/)
   await page.evaluate(() => window.dispatchEvent(new Event('astro-back')))
   await page.waitForSelector('#shade', { state: 'hidden' })
   await page.evaluate(() => window.dispatchEvent(new Event('astro-back')))

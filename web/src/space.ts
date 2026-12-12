@@ -11,12 +11,27 @@ export interface Cover {
   w: number
   d: number
   h: number
-  style?: 'cargo' | 'bay' | 'relay'
+  style?: 'cargo' | 'bay' | 'relay' | 'garden' | 'foundry' | 'ice' | 'ruins'
 }
-export const deckSize = 80
+export const deckSize = 160
 export const limit = deckSize / 2 - 1
 export const padRadius = 1.65
 export const pads = [-20, 0, 20].flatMap(x => [-20, 0, 20].filter(z => x || z).map(z => ({ x, z })))
+export type Location = Pick<Point, 'x' | 'z'>
+export const frontiers = [
+  { name: '星樱庭院', style: 'garden', color: '#ff98c6', x: 64, z: -64 },
+  { name: '赤焰熔炉', style: 'foundry', color: '#ff8844', x: 64, z: 64 },
+  { name: '潮汐晶谷', style: 'ice', color: '#63f5ff', x: -64, z: 64 },
+  { name: '日冕遗迹', style: 'ruins', color: '#ffe085', x: -64, z: -64 }
+] as const
+export const gates = frontiers.map(f => ({
+  inner: { x: Math.sign(f.x) * 12, z: Math.sign(f.z) * 16 },
+  outer: { x: Math.sign(f.x) * 48, z: Math.sign(f.z) * 48 }
+}))
+for (let i = 0; i < 4; i++) {
+  for (const u of [-28, 0, 28]) pads.push({ x: [u, 52, -u, -52][i], z: [-52, u, 52, -u][i] })
+}
+export const gateRadius = 1.65
 export const captureRadius = 4
 export const stations = [
   { x: 0, z: -33, kind: 'boost' },
@@ -27,6 +42,7 @@ export const stations = [
 
 export const districts = ['北部船坞', '东部货场', '南部机坪', '西部阵列'] as const
 export function sector(x: number, z: number) {
+  if (Math.abs(x) >= 40 && Math.abs(z) >= 40) return frontiers[z < 0 ? (x > 0 ? 0 : 3) : x > 0 ? 1 : 2].name
   if (Math.max(Math.abs(x), Math.abs(z)) < 20) return '中央广场'
   if (Math.abs(x) > Math.abs(z)) return districts[x > 0 ? 1 : 3]
   return districts[z > 0 ? 2 : 0]
@@ -128,14 +144,66 @@ export function layout(map: number) {
       add(31, 32, 7, 5, 4.6, 'bay')
       add(33, 24, 4, 2.4, 1.5)
     }
+    // The 38 m service road stays clear between the old plaza and new outer districts.
+    for (const side of [-1, 1]) {
+      const skew = pattern % 2 ? -side : side
+      add(side * 10, 44 + skew, 9, 4, 3.2, 'bay')
+      add(side * 23, 44, 6, 4.5, 1.65)
+      add(side * 32, 44, 5, 4.5, 4.8, 'relay')
+      add(side * 19, 52, 5, 7, pattern === 2 ? 1.6 : 3.2, 'cargo')
+      add(side * 8, 56 - skew, 4, 7, 4.9, 'relay')
+      add(side * 34, 59 + skew, 5, 7, 2.8, 'cargo')
+      add(side * 25, 63, 7, 3, 1.55)
+      add(side * 15, 66, 7, 5, 3.2, 'bay')
+      add(side * 7, 72, 4, 3, 1.6)
+      add(side * 30, 73, 11, 3, 4.5, 'bay')
+    }
+    // Leave the diagonal from each gate to its crystal open.
+    const theme = frontiers[i].style
+    const offset = (pattern % 3) - 1
+    for (const flip of [0, 1]) {
+      const node = (x: number, z: number, w: number, d: number, h: number) => {
+        if (flip) add(z, x, d, w, h, theme)
+        else add(x, z, w, d, h, theme)
+      }
+      node(44, 55 + offset, 5, 6, 3)
+      node(44, 65, 6, 4, 1.55)
+      node(46, 73, 8, 4, 4.9)
+      node(52 + offset, 62, 4.5, 5, 5.4)
+      node(56, 71, 5, 7, 3.25)
+      node(65, 73, 6, 4, 1.55)
+    }
+    add(73, 73, 6, 6, 5.4, theme)
   }
+  indexTerrain(blocks)
   return blocks
+}
+
+// Only static map layouts are indexed. Small custom arrays use the exact same narrow phase.
+const spatial = new WeakMap<Cover[], Cover[][]>()
+const stride = 16,
+  count = deckSize / stride,
+  margin = 5
+function cell(v: number) {
+  return clamp(Math.floor((v + deckSize / 2) / stride), 0, count - 1)
+}
+function indexTerrain(walls: Cover[]) {
+  const grid = Array.from({ length: count * count }, () => [] as Cover[])
+  for (const b of walls) {
+    for (let z = cell(b.z - b.d / 2 - margin); z <= cell(b.z + b.d / 2 + margin); z++)
+      for (let x = cell(b.x - b.w / 2 - margin); x <= cell(b.x + b.w / 2 + margin); x++)
+        grid[z * count + x].push(b)
+  }
+  spatial.set(walls, grid)
+}
+function nearby(walls: Cover[], x: number, z: number) {
+  return spatial.get(walls)?.[cell(x) + cell(z) * count] ?? walls
 }
 
 // Use the same footprint and edge tolerance as the horizontal collision solver.
 export function coverHeight(x: number, z: number, radius: number, walls: Cover[]) {
   let top = 0
-  for (const b of walls) {
+  for (const b of radius <= margin ? nearby(walls, x, z) : walls) {
     if (
       b.h > top &&
       Math.abs(x - b.x) < b.w / 2 + radius - 1e-5 &&
@@ -154,7 +222,8 @@ export function wallDistance(start: Point, dir: Point, walls: Cover[], pad = 0, 
     iz = 1 / (dir.z || 1e-10)
   const reachX = (Math.abs(dir.x) || 1e-10) * maxRange,
     reachZ = (Math.abs(dir.z) || 1e-10) * maxRange
-  for (const b of walls) {
+  const candidates = Math.max(reachX, reachZ) + pad <= margin ? nearby(walls, start.x, start.z) : walls
+  for (const b of candidates) {
     const dx = b.x - start.x,
       dz = b.z - start.z,
       w = b.w / 2 + pad,
@@ -183,6 +252,7 @@ export function sphereDistance(ray: Point, dir: Point, center: Point, r: number)
   return Math.max(0, projected - Math.sqrt(delta))
 }
 export function move(p: Point, dx: number, dz: number, walls: Cover[], radius: number, feet: number) {
+  if (Math.max(Math.abs(dx), Math.abs(dz)) + radius <= margin) walls = nearby(walls, p.x, p.z)
   const edge = limit - radius
   p.x = clamp(p.x + dx, -edge, edge)
   for (const b of walls) {

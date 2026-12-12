@@ -30,6 +30,7 @@ const shapes: Record<string, string> = {
   aim: '<circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1"/>',
   refresh: '<path d="M20 7A9.5 9.5 0 1 0 21 16M20 2v6h-6"/>',
   jump: '<path d="M5 20h14M12 16V4m-7 7 7-7 7 7"/>',
+  core: '<path d="M12 1 20 9 12 23 4 9 12 1zm0 0 3 8-3 14L9 9l3-8M4 9h16M2 2v4m-2-2h4M21 16v5m-2.5-2.5h5"/>',
   flag: '<path d="M5 22V3m0 1q4-3 8 0t7 0v10q-3 3-7 0t-8 0Z"/><path d="M2 22h6"/>',
   pause: '<path d="M8 5v14m8-14v14" stroke-width="4"/>',
   android:

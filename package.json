@@ -1,6 +1,6 @@
 {
   "name": "astro-shooter-3d",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,6 +13,7 @@
     "test:browser": "node tests/browser.mjs",
     "pages": "npm run android && node scripts/pages.mjs",
     "format": "prettier --write web/src web/vite.config.ts tests scripts/pages.mjs",
+    "test:render": "node tests/render-budget.mjs",
     "test:offline": "node tests/offline.mjs"
   },
   "dependencies": {

@@ -9,6 +9,8 @@ import {
   layout,
   limit,
   pads,
+  gates,
+  frontiers,
   padRadius,
   pos,
   sector,
@@ -29,8 +31,8 @@ function round(map = 0, mode = 0) {
 }
 
 test('the expanded deck connects every corner, station and lift to the start', () => {
-  assert.equal(deckSize, 80)
-  assert.equal(pads.length, 8)
+  assert.equal(deckSize, 160)
+  assert.equal(pads.length, 20)
   assert.equal(stations.length, 4)
   for (const map of maps.keys()) {
     const blocks = layout(map)
@@ -53,9 +55,10 @@ test('the expanded deck connects every corner, station and lift to the start', (
       reachable.add(x + ',' + z)
       queue.push([x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1])
     }
-    for (const { x, z } of [...stations, ...pads]) assert.ok(reachable.has(x + ',' + z))
-    for (const x of [-38, 38]) for (const z of [-38, 38]) assert.ok(reachable.has(x + ',' + z))
-    assert.ok(reachable.size > 4400)
+    for (const { x, z } of [...stations, ...pads, ...frontiers, ...gates.flatMap(p => [p.inner, p.outer])])
+      assert.ok(reachable.has(x + ',' + z))
+    for (const x of [-78, 78]) for (const z of [-78, 78]) assert.ok(reachable.has(x + ',' + z))
+    assert.ok(reachable.size > 19000)
   }
 })
 
@@ -109,7 +112,7 @@ test('a launch from the plaza reaches the north station and cannot pass the new 
     assert.ok(g.boost > 7)
     assert.equal(g.waypoint, undefined)
     g.skill(0)
-    g.advance(0.55)
+    g.advance(7)
     assert.equal(g.p.z, -limit + 0.46)
   }
 })
@@ -149,8 +152,8 @@ test('the opening formations clear the cover on every map and mode', () => {
 
 test('reinforcements track the player in every corner even with a constant random source', () => {
   for (const map of maps.keys())
-    for (const x of [-38, 38])
-      for (const z of [-38, 38]) {
+    for (const x of [-78, 78])
+      for (const z of [-78, 78]) {
         const g = new Match({ ...defaults(false), map }, () => 0.5)
         g.p = pos(x, 1.65, z)
         g.shield = 30
@@ -253,14 +256,14 @@ test('the entire patrol is playable with movement input on all three maps', () =
     assert.equal(g.profile.best[patrolMode], g.stats.score)
   }
 })
-test('pre-expansion saves keep their scores and gain a patrol slot', () => {
+test('pre-expansion saves keep their scores and gain two mission slots', () => {
   const p = { ...defaults(false), best: [26, 9, 88, 31], mode: 3, coins: 720 }
   Object.defineProperty(globalThis, 'localStorage', {
     value: { getItem: () => JSON.stringify(p) },
     configurable: true
   })
   const saved = load(true)
-  assert.deepEqual(saved.best, [...p.best, 0])
+  assert.deepEqual(saved.best, [...p.best, 0, 0])
   assert.equal(saved.mode, p.mode)
   assert.equal(saved.coins, 720)
 })
